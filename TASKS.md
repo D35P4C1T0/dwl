@@ -99,11 +99,17 @@ Use the existing dedicated worker worktrees with fresh branches task/A1b, task/B
 
 All three branches started from 13a3ac3. A1b 6611cbf landed as 5bab53e with f67feaf wiring. B1b bb14736 and C1b b091811 landed as 1a7e083 and 8ccdf9e with a39e894 wiring. L1b added profiles in 8429006, smart gaps in 9dd85d5 and restored output capture in deed98b. Remaining M1 work includes centered master, stack weights, scratchpads, floating controls and drag previews. No follow-up card is assigned yet.
 
-## M1 follow-up — profiles and floating windows
+## M1 follow-up — profiles and floating windows (integrated)
 
 Fresh branches task/A1c, task/B1c, task/C1c in existing isolated worktrees from this card commit. No production wiring by workers. Keep contributions small and provide standalone strict tests and a usage example.
 
-- **L1c (active)** Lead owns named scratchpads, integration, bindings, build and end-to-end checks.
-- **A1c (active)** Only src/layouts/columns.[ch] and tests/columns/. Pure C horizontal planning for ordinary and centered master. Caller supplies already outer-inset width, total count, master count, ratio, desired inner gap, minimum width, centered flag. Return up to three column x offsets, widths, counts plus pure index-to-column function. First masters center, alternating remaining clients right then left. One slave falls back to normal two columns, zero masters gives one column. Preserve master_width rounding, handle tiny widths and gaps safely. Reuse master.c. No vertical geometry.
-- **B1c (active)** Only src/layouts/weights.[ch] and tests/weights/. Pure C per-window integer weights (default 100, step 25, bounds 25..400). Implement saturating adjustment and row height calculation given remaining height including gaps, remaining row count, inner gap, minimum row height, current weight, remaining total weight (int64_t). Preserve stock equal division rounding, reserve minima where possible and give last row remainder. Test extremes, include constraints feedback example. No horizontal geometry.
-- **C1c (active)** Only src/layouts/floating.[ch] and tests/floating/. Pure C geometry helpers for floating window move by dx/dy, resize by dw/dh and center within usable area. Signed coordinates, safe arithmetic, minimum dimensions, bounds clamping and oversized window handling. Provide struct and tests. No wlroots dependency. Caller handles key bindings and client constraints.
+- **L1c (integrated)** Lead owns named scratchpads, integration, bindings, build and end-to-end checks.
+- **A1c (integrated)** Only src/layouts/columns.[ch] and tests/columns/. Pure C horizontal planning for ordinary and centered master. Caller supplies already outer-inset width, total count, master count, ratio, desired inner gap, minimum width, centered flag. Return up to three column x offsets, widths, counts plus pure index-to-column function. First masters center, alternating remaining clients right then left. One slave falls back to normal two columns, zero masters gives one column. Preserve master_width rounding, handle tiny widths and gaps safely. Reuse master.c. No vertical geometry.
+- **B1c (integrated)** Only src/layouts/weights.[ch] and tests/weights/. Pure C per-window integer weights (default 100, step 25, bounds 25..400). Implement saturating adjustment and row height calculation given remaining height including gaps, remaining row count, inner gap, minimum row height, current weight, remaining total weight (int64_t). Preserve stock equal division rounding, reserve minima where possible and give last row remainder. Test extremes, include constraints feedback example. No horizontal geometry.
+- **C1c (integrated)** Only src/layouts/floating.[ch] and tests/floating/. Pure C geometry helpers for floating window move by dx/dy, resize by dw/dh and center within usable area. Signed coordinates, safe arithmetic, minimum dimensions, bounds clamping and oversized window handling. Provide struct and tests. No wlroots dependency. Caller handles key bindings and client constraints.
+
+All three branches started from bd1cc2d. A1c 0b350ae landed as 730942f,
+B1c 25721ed as 84536f8 and C1c 82c18bf as 8aaae0f. L1c added scratchpads
+in 714e2cd and integrated the three helpers in 49f5317. All three workers
+are available. M1 still needs multi-output exit tests, smart borders,
+split adjustment, drag previews and the remaining window actions in PLAN.md.

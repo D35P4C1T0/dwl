@@ -80,11 +80,37 @@ tags has its own profile. Alt+Tab restores the previous view.
 | Alt + arrow | Focus a geometric neighbor on this output |
 | Alt + Shift + arrow | Swap tiled positions and keep focus on the same client |
 | Alt + G | Toggle gaps for this profile |
+| Alt + U or Alt + T | Select centered or ordinary master layout |
+| Alt + minus, equals, or backslash | Decrease, increase, or reset the focused tile's row weight |
+| Alt + S | Launch, raise, or hide the scratch terminal |
+| Alt + Ctrl + arrow | Move a floating window by 32 logical pixels |
+| Alt + Ctrl + Shift + arrow | Resize a floating window by 32 logical pixels |
+| Alt + Ctrl + C | Center a floating window |
 | Alt + comma or period | Switch monitors |
 
 These extra layout shortcuts yield to existing bindings in `keys[]`.
-Swapping applies to master-stack tiling. Fullscreen windows and transient
+Swapping works in both master layouts. Fullscreen windows and transient
 dialogs take priority over directional navigation.
+
+Centered master puts the first stack window on the right, the next on
+the left, then alternates. With one stack window it uses ordinary tiling.
+Weights start at 100 and change by 25 within 25–400. They follow the
+window until unmap and divide height among windows in the same column.
+
+Changing views hides scratchpads. Even the all-tags view keeps them
+hidden until recalled. The default uses Foot with app ID `dwl-scratch`.
+To add another, define `SCRATCHPADS` in `config.h` as a comma-separated
+list of entries with unique app IDs. For example, keep Alt+S and add a
+second terminal by placing this before `keys[]` and adding the indicated
+binding inside it.
+
+```c
+#define SCRATCHPADS \
+    { .appid = "dwl-scratch", .cmd = (const char *const[]){"foot", "--app-id=dwl-scratch", NULL} }, \
+    { .appid = "notes", .cmd = (const char *const[]){"foot", "--app-id=notes", NULL} }
+/* In keys[] */
+{ MODKEY, XKB_KEY_n, togglescratch, {.ui = 1} },
+```
 
 The defaults are 6 logical pixels between tiles and 8 around them.
 A single tiled client gets no margin. Set `INNER_GAP`, `OUTER_GAP`,

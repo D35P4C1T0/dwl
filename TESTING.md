@@ -74,3 +74,20 @@ In debug mode, output reports include presented and discarded event counts and t
 The full matrix passed at a39e894. The native lane includes `make check-input` for the default nine-tag keyboard configuration. The unit suite includes 58 directional search checks and 66 scene overlay checks including pointer passthrough. Run `tests/integration/clients.sh capture` with grim to check repeated headless output capture. This catches a missing wlroots 0.21 capture-request listener.
 
 Additional manual checks used two Foot clients on headless Pixman. Captured frames showed 8-pixel margins and a 6-pixel split at scale 1, no single-client margin, and an inactive interior changing from RGB 36 to 31 per channel at 15% dimming. Alt+G persisted across a tag round trip. Alt+Left/Right moved focus and Alt+Shift+Right swapped the focused tile. Two virtual outputs independently retained monocle and floating on tag 1. Physical outputs, hardware scanout and GPU-specific behavior remain unverified.
+
+### M1 centered layout and scratchpads
+
+Run `make check check-input` for the geometry suites and the default
+nine-tag profile sequence, including Alt+U and Alt+T. With Foot installed,
+run `tests/input/vkb.sh --profiles --scratch ./dwl` on a default build.
+The private Foot wrapper runs sleep and counts launches. The test checks
+hide, all-tags isolation, recall, view changes, close and respawn.
+
+At 49f5317 all four matrix lanes passed with strict leak detection. A
+separate headless Pixman check on one 1280×720 output with four Foot
+windows measured three centered-layout column interiors of 279, 687 and
+280 pixels. Alt+Right then Alt+= changed the right column from 347/347
+to 308/386 pixels. Alt+backslash restored equal heights. Alt+Ctrl+Left
+moved the scratch terminal 32 pixels, adding Shift shrank it by 32, and
+Alt+Ctrl+C centered it. This check did not cover output removal, session
+locking or transient dialogs on another output.
