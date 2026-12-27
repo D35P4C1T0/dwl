@@ -22,12 +22,12 @@ distribution's `wlroots` version is older, use an earlier dwl [release].
 The `wlroots` version against which a given `dwl` release builds is specified
 with each release on the [release] page
 
-### Development branch [main]
+### Upstream development branch [main]
 Active development progresses on the `main` branch. The `main` branch is built
 against the latest release of [wlroots]. PRs should target this branch unless they
 depend on functionality that is not in the current release of `wlroots`.
 
-### Preview branch [wlroots-next]
+### Upstream preview branch [wlroots-next]
 The `wlroots-next` branch is built against the git version of [wlroots], which
 is unstable and changes frequently. PRs requiring functionality from the git
 version of `wlroots` should target this branch.
@@ -47,11 +47,24 @@ dwl has the following additional dependencies if XWayland support is enabled:
 - wlroots (compiled with X11 support)
 - Xwayland (runtime only)
 
-Install these (and their `-devel` versions if your distro has separate
-development packages) and run `make`. If you wish to build against a released
-version of wlroots (*you probably do*), use a [release] or a [0.x branch]. If
-you want to use the unstable development `main` branch, you need to use the git
-version of [wlroots].
+This fork targets **wlroots 0.21.0-dev**. The port adapts changes from
+dwl’s [wlroots-next] branch and was tested with wlroots commit
+`9c05a3a16c4d7fcd96845a0d396320e13e1f2c77`. If `pkg-config` can find
+`wlroots-0.21`, run `make` from the dwl source directory.
+
+To build that revision alongside a stable system installation, run these
+commands from the dwl source directory with Meson and Ninja installed.
+The build looks in this private prefix first and records its library path
+in the executable.
+
+```sh
+src=$(mktemp -d)
+git clone https://gitlab.freedesktop.org/wlroots/wlroots.git "$src/wlroots"
+git -C "$src/wlroots" checkout 9c05a3a16c4d7fcd96845a0d396320e13e1f2c77
+meson setup "$src/build" "$src/wlroots" --prefix="$HOME/.local/opt/wlroots-0.21" --libdir=lib -Dexamples=false
+meson install -C "$src/build"
+make clean && make
+```
 
 To enable XWayland, you should uncomment its flags in `config.mk`.
 

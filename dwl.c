@@ -245,6 +245,12 @@ typedef struct {
 } PointerConstraint;
 
 typedef struct {
+	struct wlr_idle_inhibitor_v1 *inhibitor;
+	struct wl_listener destroy;
+} IdleInhibitor;
+
+typedef struct {
+	struct wlr_xdg_popup *popup;
 	struct wl_listener commit;
 	struct wl_listener destroy;
 } Popup;
@@ -279,7 +285,7 @@ static void beginmove(Client *c);
 static void buttonpress(struct wl_listener *listener, void *data);
 static void capturerequest(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
-static void checkidleinhibitor(struct wlr_surface *exclude);
+static void checkidleinhibitor(struct wlr_idle_inhibitor_v1 *exclude);
 static void cleanup(void);
 static void cleanupmon(struct wl_listener *listener, void *data);
 static void cleanuplisteners(void);
@@ -809,7 +815,7 @@ buttonpress(struct wl_listener *listener, void *data)
 void
 capturerequest(struct wl_listener *listener, void *data)
 {
-	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request *request = data;
+	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_event *request = data;
 	Client *view = request->toplevel_handle->data;
 
 	if (!view->image_capture_source) {
@@ -832,18 +838,15 @@ chvt(const Arg *arg)
 }
 
 void
-checkidleinhibitor(struct wlr_surface *exclude)
+checkidleinhibitor(struct wlr_idle_inhibitor_v1 *exclude)
 {
 	int inhibited = 0, unused_lx, unused_ly;
 	struct wlr_idle_inhibitor_v1 *inhibitor;
 	wl_list_for_each(inhibitor, &idle_inhibit_mgr->inhibitors, link) {
 		struct wlr_surface *surface = wlr_surface_get_root_surface(inhibitor->surface);
 		struct wlr_scene_tree *tree = surface->data;
-		/* Only one inhibitor is being destroyed: its surface may have others */
-		if (exclude == inhibitor->surface) {
-			exclude = NULL;
+		if (inhibitor == exclude)
 			continue;
-		}
 		if (bypass_surface_visibility || (!tree
 				|| wlr_scene_node_coords(&tree->node, &unused_lx, &unused_ly))) {
 			inhibited = 1;
@@ -1102,9 +1105,8 @@ commitnotify(struct wl_listener *listener, void *data)
 void
 commitpopup(struct wl_listener *listener, void *data)
 {
-	struct wlr_surface *surface = data;
-	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
 	Popup *p = wl_container_of(listener, p, commit);
+	struct wlr_xdg_popup *popup = p->popup;
 	LayerSurface *l = NULL;
 	Client *c = NULL;
 	struct wlr_box box;
@@ -1148,8 +1150,9 @@ void
 createidleinhibitor(struct wl_listener *listener, void *data)
 {
 	struct wlr_idle_inhibitor_v1 *idle_inhibitor = data;
-	struct wl_listener *destroy = ecalloc(1, sizeof(*destroy));
-	LISTEN(&idle_inhibitor->events.destroy, destroy, destroyidleinhibitor);
+	IdleInhibitor *i = ecalloc(1, sizeof(*i));
+	i->inhibitor = idle_inhibitor;
+	LISTEN(&idle_inhibitor->events.destroy, &i->destroy, destroyidleinhibitor);
 
 	checkidleinhibitor(NULL);
 }
@@ -1426,6 +1429,7 @@ createpopup(struct wl_listener *listener, void *data)
 	 * creates a new popup. */
 	struct wlr_xdg_popup *popup = data;
 	Popup *p = ecalloc(1, sizeof(*p));
+	p->popup = popup;
 	LISTEN(&popup->base->surface->events.commit, &p->commit, commitpopup);
 	LISTEN(&popup->events.destroy, &p->destroy, destroypopup);
 }
@@ -1513,11 +1517,11 @@ destroydrag(struct wl_listener *listener, void *data)
 void
 destroyidleinhibitor(struct wl_listener *listener, void *data)
 {
-	/* `data` is the wlr_surface of the idle inhibitor being destroyed,
-	 * at this point the idle inhibitor is still in the list of the manager */
-	checkidleinhibitor(data);
-	wl_list_remove(&listener->link);
-	free(listener);
+	IdleInhibitor *i = wl_container_of(listener, i, destroy);
+	/* The manager still lists this inhibitor until the callback returns. */
+	checkidleinhibitor(i->inhibitor);
+	wl_list_remove(&i->destroy.link);
+	free(i);
 }
 
 void
@@ -3072,14 +3076,14 @@ setup(void)
 	foreign_toplevel_list = wlr_ext_foreign_toplevel_list_v1_create(dpy,1);
 	ext_foreign_toplevel_image_capture_source_manager_v1 =
             wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(dpy, 1);
-	wl_signal_add(&ext_foreign_toplevel_image_capture_source_manager_v1->events.new_request,
+	wl_signal_add(&ext_foreign_toplevel_image_capture_source_manager_v1->events.capture_request,
 			&new_foreign_toplevel_capture_request);
 
 	/* Use decoration protocols to negotiate server-side decorations */
 	wlr_server_decoration_manager_set_default_mode(
 			wlr_server_decoration_manager_create(dpy),
 			WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
-	xdg_decoration_mgr = wlr_xdg_decoration_manager_v1_create(dpy);
+	xdg_decoration_mgr = wlr_xdg_decoration_manager_v1_create(dpy, 2);
 	wl_signal_add(&xdg_decoration_mgr->events.new_toplevel_decoration, &new_xdg_decoration);
 
 	pointer_constraints = wlr_pointer_constraints_v1_create(dpy);

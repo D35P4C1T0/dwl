@@ -8,21 +8,12 @@ PREFIX = /usr/local
 MANDIR = $(PREFIX)/share/man
 DATADIR = $(PREFIX)/share
 
-WLR_INCS = `$(PKG_CONFIG) --cflags wlroots-0.20`
-WLR_LIBS = `$(PKG_CONFIG) --libs wlroots-0.20`
-
-# Allow using an alternative wlroots installation
-# This has to have all the includes required by wlroots, e.g:
-# Assuming wlroots git repo is "${PWD}/wlroots" and you only ran "meson setup build && ninja -C build"
-#WLR_INCS = -I/usr/include/pixman-1 -I/usr/include/elogind -I/usr/include/libdrm \
-#	-I$(PWD)/wlroots/include
-# Set -rpath to avoid using the wrong library.
-#WLR_LIBS = -Wl,-rpath,$(PWD)/wlroots/build -L$(PWD)/wlroots/build -lwlroots-0.20
-
-# Assuming you ran "meson setup --prefix ${PWD}/0.20 build && ninja -C build install"
-#WLR_INCS = -I/usr/include/pixman-1 -I/usr/include/elogind -I/usr/include/libdrm \
-#	-I$(PWD)/wlroots/0.20/include/wlroots-0.20
-#WLR_LIBS = -Wl,-rpath,$(PWD)/wlroots/0.20/lib64 -L$(PWD)/wlroots/0.20/lib64 -lwlroots-0.20
+# Look for a private development build alongside system pkg-config paths.
+WLR_LIBDIR = $(HOME)/.local/opt/wlroots-0.21/lib
+WLR_PKG_CONFIG = PKG_CONFIG_PATH="$(WLR_LIBDIR)/pkgconfig:$$PKG_CONFIG_PATH" $(PKG_CONFIG)
+WLR_INCS = `$(WLR_PKG_CONFIG) --cflags wlroots-0.21`
+WLR_LIBS = `$(WLR_PKG_CONFIG) --libs wlroots-0.21` \
+	`test ! -f "$(WLR_LIBDIR)/pkgconfig/wlroots-0.21.pc" || echo "-Wl,-rpath,$(WLR_LIBDIR)"`
 
 XWAYLAND =
 XLIBS =
