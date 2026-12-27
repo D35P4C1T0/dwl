@@ -1,0 +1,23 @@
+#ifndef DWL_IPC_PROTOCOL_H
+#define DWL_IPC_PROTOCOL_H
+#include <stddef.h>
+#include <stdint.h>
+#include "../layouts/direction.h"
+
+#define IPC_REQUEST_MAX 256
+#define IPC_REPLY_MAX 65536
+#define IPC_SOCKET_FMT "%s/dwl-%s.sock"
+#define IPC_VERSION "v1"
+
+enum ipc_op {
+	IPC_CLIENTS, IPC_OUTPUTS, IPC_TAGS, IPC_BINDINGS, IPC_CAPABILITIES,
+	IPC_FOCUS, IPC_SWAP
+};
+struct ipc_request {
+	enum ipc_op op;
+	uint64_t id;
+	DwlDirection direction;
+};
+
+int ipc_parse(const char *data, size_t len, struct ipc_request *out);
+#endif
