@@ -16,19 +16,22 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/layouts/master.c
-HEADERS = src/layouts/master.h
+SRC = dwl.c src/layouts/master.c src/render/pacing.c
+HEADERS = src/layouts/master.h src/render/pacing.h
 
 all: dwl
 
-.PHONY: check check-layout check-smoke-verify
-check-layout:
+.PHONY: check check-unit check-smoke-verify
+check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
 	"$$dir/master"
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	$(CC) -Isrc/render $(DWLDEVCFLAGS) $(CFLAGS) tests/pacing/test_pacing.c src/render/pacing.c $(LDFLAGS) -o "$$dir/pacing"; \
+	"$$dir/pacing"
 check-smoke-verify: dwl
 	./tests/smoke/verify.sh ./dwl
-check: dwl check-layout
+check: dwl check-unit
 	./tests/launcher/check.sh
 	./tests/smoke/headless.sh $(SMOKE_FLAGS) ./dwl
 

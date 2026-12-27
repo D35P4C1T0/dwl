@@ -80,6 +80,7 @@
 #include "xdg-shell-protocol.h"
 #include "util.h"
 #include "src/layouts/master.h"
+#include "src/render/pacing.h"
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
@@ -215,6 +216,9 @@ struct Monitor {
 	struct wlr_scene_output *scene_output;
 	struct wlr_scene_rect *fullscreen_bg; /* See createmon() for info */
 	struct wl_listener frame;
+	struct wl_listener present;
+	struct wl_listener output_commit;
+	struct render_pacing pacing;
 	struct wl_listener destroy;
 	struct wl_listener request_state;
 	struct wl_listener commit_lock_surface;
@@ -913,6 +917,49 @@ cleanup(void)
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void
+reportpacing(Monitor *m)
+{
+	struct render_pacing_stats stats;
+
+	if (log_level != WLR_DEBUG || (!m->pacing.presented_count && !m->pacing.discarded_count))
+		return;
+	render_pacing_stats(&m->pacing, &stats);
+	wlr_log(WLR_DEBUG, "%s presented=%"PRIu64" discarded=%"PRIu64
+			" intervals=%zu p50=%"PRIu64"ns p95=%"PRIu64"ns p99=%"PRIu64"ns",
+			m->wlr_output->name, stats.presented_count, stats.discarded_count,
+			stats.window_samples, stats.p50_ns, stats.p95_ns, stats.p99_ns);
+}
+
+static void
+outputcommit(struct wl_listener *listener, void *data)
+{
+	Monitor *m = wl_container_of(listener, m, output_commit);
+	struct wlr_output_event_commit *event = data;
+
+	if (event->state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED
+			| WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED)) {
+		reportpacing(m);
+		render_pacing_reset(&m->pacing);
+	}
+}
+
+static void
+presentnotify(struct wl_listener *listener, void *data)
+{
+	Monitor *m = wl_container_of(listener, m, present);
+	struct wlr_output_event_present *event = data;
+	uint64_t ns = 0;
+
+	if (event->presented && !render_pacing_timespec_to_ns(
+			event->when.tv_sec, event->when.tv_nsec, &ns))
+		return;
+	if (render_pacing_record(&m->pacing, ns, event->presented,
+			event->refresh > 0 ? (uint64_t)event->refresh : 0) == RENDER_PACING_OK
+			&& m->pacing.interval_count && !(m->pacing.interval_count % RENDER_PACING_WINDOW))
+		reportpacing(m);
+}
+
 void
 cleanupmon(struct wl_listener *listener, void *data)
 {
@@ -939,6 +986,9 @@ cleanupmon(struct wl_listener *listener, void *data)
 
 	wl_list_remove(&m->destroy.link);
 	wlr_log(WLR_DEBUG, "output %"PRIu64" removed", m->id);
+	reportpacing(m);
+	wl_list_remove(&m->present.link);
+	wl_list_remove(&m->output_commit.link);
 	wl_list_remove(&m->frame.link);
 	wl_list_remove(&m->link);
 	wl_list_remove(&m->request_state.link);
@@ -1317,6 +1367,9 @@ createmon(struct wl_listener *listener, void *data)
 	 * monitor's preferred mode; a more sophisticated compositor would let
 	 * the user configure it. */
 	/* Set up event listeners */
+	render_pacing_init(&m->pacing);
+	LISTEN(&wlr_output->events.present, &m->present, presentnotify);
+	LISTEN(&wlr_output->events.commit, &m->output_commit, outputcommit);
 	LISTEN(&wlr_output->events.frame, &m->frame, rendermon);
 	LISTEN(&wlr_output->events.destroy, &m->destroy, cleanupmon);
 	LISTEN(&wlr_output->events.request_state, &m->request_state, requestmonstate);
