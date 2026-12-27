@@ -49,13 +49,15 @@ check_reject(const char *name, const char *bytes, size_t len)
 		.op = IPC_CAPABILITIES,
 		.id = 0xDEADBEEF12345678ULL,
 		.direction = DWL_DIR_DOWN,
+		.mask = 0xCAFEBABEu,
 	};
 	struct ipc_request out = sentinel;
 	int rc = parse_exact(bytes, len, &out);
 
 	CHECK(rc == 0, "%s: expected failure, got %d", name, rc);
 	CHECK(out.op == sentinel.op && out.id == sentinel.id
-			&& out.direction == sentinel.direction,
+			&& out.direction == sentinel.direction
+			&& out.mask == sentinel.mask,
 			"%s: out mutated on failure", name);
 }
 
@@ -67,41 +69,63 @@ test_valid_cases(void)
 		enum ipc_op op;
 		uint64_t id;
 		DwlDirection dir;
+		uint32_t mask;
 	} cases[] = {
-		{ "v1 clients", IPC_CLIENTS, 0, DWL_DIR_LEFT },
-		{ "v1 outputs", IPC_OUTPUTS, 0, DWL_DIR_LEFT },
-		{ "v1 tags", IPC_TAGS, 0, DWL_DIR_LEFT },
-		{ "v1 bindings", IPC_BINDINGS, 0, DWL_DIR_LEFT },
-		{ "v1 capabilities", IPC_CAPABILITIES, 0, DWL_DIR_LEFT },
-		{ "v1 focus 1 left", IPC_FOCUS, 1, DWL_DIR_LEFT },
-		{ "v1 focus 42 right", IPC_FOCUS, 42, DWL_DIR_RIGHT },
-		{ "v1 swap 999 up", IPC_SWAP, 999, DWL_DIR_UP },
-		{ "v1 swap 18446744073709551615 down", IPC_SWAP, UINT64_MAX, DWL_DIR_DOWN },
-		{ "v1 focus 10000000000000000000 left", IPC_FOCUS, 10000000000000000000ULL, DWL_DIR_LEFT },
+		{ "v1 clients", IPC_CLIENTS, 0, DWL_DIR_LEFT, 0 },
+		{ "v1 outputs", IPC_OUTPUTS, 0, DWL_DIR_LEFT, 0 },
+		{ "v1 tags", IPC_TAGS, 0, DWL_DIR_LEFT, 0 },
+		{ "v1 bindings", IPC_BINDINGS, 0, DWL_DIR_LEFT, 0 },
+		{ "v1 capabilities", IPC_CAPABILITIES, 0, DWL_DIR_LEFT, 0 },
+		{ "v1 subscribe", IPC_SUBSCRIBE, 0, DWL_DIR_LEFT, 0 },
+		{ "v1 focus 1 left", IPC_FOCUS, 1, DWL_DIR_LEFT, 0 },
+		{ "v1 focus 42 right", IPC_FOCUS, 42, DWL_DIR_RIGHT, 0 },
+		{ "v1 swap 999 up", IPC_SWAP, 999, DWL_DIR_UP, 0 },
+		{ "v1 swap 18446744073709551615 down", IPC_SWAP, UINT64_MAX, DWL_DIR_DOWN, 0 },
+		{ "v1 focus 10000000000000000000 left", IPC_FOCUS, 10000000000000000000ULL, DWL_DIR_LEFT, 0 },
+		{ "v1 view 1 1", IPC_VIEW, 1, DWL_DIR_LEFT, 1 },
+		{ "v1 view 42 511", IPC_VIEW, 42, DWL_DIR_LEFT, 511 },
+		{ "v1 view 18446744073709551615 4294967295", IPC_VIEW, UINT64_MAX, DWL_DIR_LEFT, UINT32_MAX },
 	};
 	size_t i;
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		struct ipc_request out = { IPC_SWAP, 77, DWL_DIR_UP };
+		struct ipc_request out = { IPC_SWAP, 77, DWL_DIR_UP, 0x12345678u };
 		size_t len = strlen(cases[i].input);
 		int rc = parse_exact(cases[i].input, len, &out);
 
 		CHECK(rc == 1, "valid[%s]: expected 1, got %d", cases[i].input, rc);
 		CHECK(out.op == cases[i].op && out.id == cases[i].id
-				&& out.direction == cases[i].dir,
-				"valid[%s]: got (op=%d id=%llu dir=%d)",
+				&& out.direction == cases[i].dir
+				&& out.mask == cases[i].mask,
+				"valid[%s]: got (op=%d id=%llu dir=%d mask=%u)",
 				cases[i].input, (int)out.op,
-				(unsigned long long)out.id, (int)out.direction);
+				(unsigned long long)out.id, (int)out.direction, out.mask);
 	}
 
-	/* Non-terminated slice inside a larger buffer with trailing garbage */
+	/* Non-terminated slices inside larger buffers with trailing garbage */
 	{
 		const char raw[] = "v1 swap 42 rightEXTRA_GARBAGE";
 		struct ipc_request out = {0};
 		int rc = ipc_parse(raw, 16, &out);
 		CHECK(rc == 1 && out.op == IPC_SWAP && out.id == 42
-				&& out.direction == DWL_DIR_RIGHT,
-				"non-terminated slice parsed strictly by len");
+				&& out.direction == DWL_DIR_RIGHT && out.mask == 0,
+				"non-terminated swap slice parsed strictly by len");
+	}
+	{
+		const char raw[] = "v1 view 7 255EXTRA";
+		struct ipc_request out = {0};
+		int rc = ipc_parse(raw, 13, &out);
+		CHECK(rc == 1 && out.op == IPC_VIEW && out.id == 7
+				&& out.direction == DWL_DIR_LEFT && out.mask == 255,
+				"non-terminated view slice parsed strictly by len");
+	}
+	{
+		const char raw[] = "v1 subscribeEXTRA";
+		struct ipc_request out = {0};
+		int rc = ipc_parse(raw, 12, &out);
+		CHECK(rc == 1 && out.op == IPC_SUBSCRIBE && out.id == 0
+				&& out.direction == DWL_DIR_LEFT && out.mask == 0,
+				"non-terminated subscribe slice parsed strictly by len");
 	}
 }
 
@@ -156,6 +180,39 @@ test_invalid_strings(void)
 		{ "bad_dir_allcaps", "v1 swap 42 UP" },
 		{ "bad_dir_word", "v1 swap 42 north" },
 		{ "bad_dir_prefix", "v1 swap 42 lefty" },
+		/* subscribe errors */
+		{ "sub_upper", "v1 Subscribe" },
+		{ "sub_trailing_space", "v1 subscribe " },
+		{ "sub_trailing_nl", "v1 subscribe\n" },
+		{ "sub_extra_arg", "v1 subscribe state" },
+		{ "sub_double_space", "v1  subscribe" },
+		/* view errors */
+		{ "view_upper", "v1 View 1 2" },
+		{ "view_no_args", "v1 view" },
+		{ "view_space_only", "v1 view " },
+		{ "view_missing_mask", "v1 view 1" },
+		{ "view_missing_mask_space", "v1 view 1 " },
+		{ "view_extra_arg", "v1 view 1 2 3" },
+		{ "view_trailing_space", "v1 view 1 2 " },
+		{ "view_trailing_nl", "v1 view 1 2\n" },
+		{ "view_double_space_id", "v1 view  1 2" },
+		{ "view_double_space_mask", "v1 view 1  2" },
+		{ "view_id_zero", "v1 view 0 1" },
+		{ "view_id_leading_zero", "v1 view 01 1" },
+		{ "view_id_overflow", "v1 view 18446744073709551616 1" },
+		{ "view_id_minus", "v1 view -1 1" },
+		{ "view_mask_zero", "v1 view 1 0" },
+		{ "view_mask_double_zero", "v1 view 1 00" },
+		{ "view_mask_leading_zero", "v1 view 1 01" },
+		{ "view_mask_leading_zero_42", "v1 view 1 042" },
+		{ "view_mask_plus", "v1 view 1 +2" },
+		{ "view_mask_minus", "v1 view 1 -1" },
+		{ "view_mask_hex", "v1 view 1 0x2" },
+		{ "view_mask_alpha", "v1 view 1 2a" },
+		{ "view_mask_u32_overflow", "v1 view 1 4294967296" },
+		{ "view_mask_u32_overflow_hi", "v1 view 1 4294967300" },
+		{ "view_mask_u64_max", "v1 view 1 18446744073709551615" },
+		{ "view_mask_u64_overflow", "v1 view 1 18446744073709551616" },
 	};
 	size_t i;
 
@@ -172,8 +229,12 @@ test_embedded_nul_and_bounds(void)
 	const char nul_in_id[] = "v1 swap 4\0002 left";
 	const char nul_after_id[] = "v1 swap 42\0 left";
 	const char nul_after_dir[] = "v1 swap 42 left\0";
+	const char nul_after_sub[] = "v1 subscribe\0";
+	const char nul_view_id[] = "v1 view 1\0 2";
+	const char nul_view_mask[] = "v1 view 1 2\0";
+	const char nul_view_in_mask[] = "v1 view 1 \0002";
 	char oversized[IPC_REQUEST_MAX + 2];
-	struct ipc_request out = { IPC_TAGS, 123, DWL_DIR_RIGHT };
+	struct ipc_request out = { IPC_TAGS, 123, DWL_DIR_RIGHT, 9 };
 
 	check_reject("nul_leading", nul_leading, sizeof(nul_leading) - 1);
 	check_reject("nul_mid_ver", nul_mid_ver, sizeof(nul_mid_ver) - 1);
@@ -181,6 +242,10 @@ test_embedded_nul_and_bounds(void)
 	check_reject("nul_in_id", nul_in_id, sizeof(nul_in_id) - 1);
 	check_reject("nul_after_id", nul_after_id, sizeof(nul_after_id) - 1);
 	check_reject("nul_after_dir", nul_after_dir, sizeof(nul_after_dir) - 1);
+	check_reject("nul_after_sub", nul_after_sub, sizeof(nul_after_sub) - 1);
+	check_reject("nul_view_id", nul_view_id, sizeof(nul_view_id) - 1);
+	check_reject("nul_view_mask", nul_view_mask, sizeof(nul_view_mask) - 1);
+	check_reject("nul_view_in_mask", nul_view_in_mask, sizeof(nul_view_in_mask) - 1);
 
 	/* Oversized payload (> IPC_REQUEST_MAX) rejected without mutation */
 	memset(oversized, 'a', sizeof(oversized));
@@ -188,7 +253,8 @@ test_embedded_nul_and_bounds(void)
 	check_reject("oversized", oversized, IPC_REQUEST_MAX + 1);
 
 	/* NULL pointers */
-	CHECK(ipc_parse(NULL, 10, &out) == 0 && out.op == IPC_TAGS && out.id == 123,
+	CHECK(ipc_parse(NULL, 10, &out) == 0 && out.op == IPC_TAGS
+			&& out.id == 123 && out.direction == DWL_DIR_RIGHT && out.mask == 9,
 			"NULL data rejected without mutation");
 	CHECK(ipc_parse("v1 clients", 10, NULL) == 0, "NULL out rejected");
 }

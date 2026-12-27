@@ -67,6 +67,17 @@ parse_positive_u64(const char *s, size_t len, uint64_t *out)
 }
 
 static int
+parse_positive_u32(const char *s, size_t len, uint32_t *out)
+{
+	uint64_t val = 0;
+
+	if (!parse_positive_u64(s, len, &val) || val > UINT32_MAX)
+		return 0;
+	*out = (uint32_t)val;
+	return 1;
+}
+
+static int
 parse_direction(const char *s, size_t len, DwlDirection *out)
 {
 	if (tok_eq(s, len, "left")) {
@@ -117,6 +128,20 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 		req.op = IPC_BINDINGS;
 	} else if (tok_eq(tok, tok_len, "capabilities")) {
 		req.op = IPC_CAPABILITIES;
+	} else if (tok_eq(tok, tok_len, "subscribe")) {
+		req.op = IPC_SUBSCRIBE;
+	} else if (tok_eq(tok, tok_len, "view")) {
+		req.op = IPC_VIEW;
+		if (!more)
+			return 0;
+		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+				|| !more || !parse_positive_u64(tok, tok_len, &req.id))
+			return 0;
+		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+				|| more || !parse_positive_u32(tok, tok_len, &req.mask))
+			return 0;
+		*out = req;
+		return 1;
 	} else if (tok_eq(tok, tok_len, "focus") || tok_eq(tok, tok_len, "swap")) {
 		req.op = tok[0] == 'f' ? IPC_FOCUS : IPC_SWAP;
 		if (!more)
