@@ -77,6 +77,7 @@
 
 #include "xdg-shell-protocol.h"
 #include "util.h"
+#include "src/layouts/master.h"
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
@@ -3281,10 +3282,7 @@ tile(Monitor *m)
 	if (n == 0)
 		return;
 
-	if (n > m->nmaster)
-		mw = m->nmaster ? (int)roundf(m->w.width * m->mfact) : 0;
-	else
-		mw = m->w.width;
+	mw = master_width(m->w.width, n, m->nmaster, m->mfact);
 	i = my = ty = 0;
 	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)

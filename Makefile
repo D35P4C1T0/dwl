@@ -16,19 +16,26 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
+SRC = dwl.c src/layouts/master.c
+HEADERS = src/layouts/master.h
+
 all: dwl
 
-.PHONY: check check-smoke-verify
+.PHONY: check check-layout check-smoke-verify
+check-layout:
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
+	"$$dir/master"
 check-smoke-verify: dwl
 	./tests/smoke/verify.sh ./dwl
-check: dwl
+check: dwl check-layout
 	./tests/smoke/headless.sh $(SMOKE_FLAGS) ./dwl
 
-dwl: dwl.c client.h config.h ime.h util.h config.mk cursor-shape-v1-protocol.h \
+dwl: $(SRC) $(HEADERS) client.h config.h ime.h util.h config.mk cursor-shape-v1-protocol.h \
 	ext-image-copy-capture-v1-protocol.h \
 	pointer-constraints-unstable-v1-protocol.h wlr-layer-shell-unstable-v1-protocol.h \
 	wlr-output-power-management-unstable-v1-protocol.h xdg-shell-protocol.h
-	$(CC) dwl.c $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) $(SRC) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o $@
 
 # wayland-scanner is a tool which generates C headers and rigging for Wayland
 # protocols, which are specified in XML. wlroots requires you to rig these up
@@ -63,7 +70,7 @@ clean:
 dist: clean
 	mkdir -p dwl-$(VERSION)
 	cp -R LICENSE* Makefile CHANGELOG.md README.md client.h config.def.h \
-		config.mk protocols tests dwl.1 dwl.c ime.h util.h dwl.desktop \
+		config.mk protocols src tests dwl.1 dwl.c ime.h util.h dwl.desktop \
 		dwl-$(VERSION)
 	tar -caf dwl-$(VERSION).tar.gz dwl-$(VERSION)
 	rm -rf dwl-$(VERSION)
