@@ -1,6 +1,10 @@
 # Running parallel threads
 
-## Launch Wave 1
+## Coordination
+
+Wave 0 and the initial Wave 1 cards are integrated. Check TASKS.md before sending assignments. The owner has authorized the lead to coordinate the three existing threads directly. Keep each isolated directory, check cleanliness, then create a fresh task branch at the assigned local commit. Preserve previous branches. Read the resulting commits and review them in the primary checkout. The prompts below are historical.
+
+## Wave 1 archive
 
 Use one fresh T3 worktree per Gemini thread based on the latest **local develop** containing decisions D09–D11. Copy one prompt per thread.
 

@@ -2,7 +2,7 @@
 
 ## Current tree
 
-The compositor is still built from [dwl.c](dwl.c). [client.h](client.h) abstracts native and optional X11 clients. [ime.h](ime.h) handles input methods. [config.def.h](config.def.h) seeds local configuration and refers to C symbols in the compositor. Moving functions across files changes visibility and initialization dependencies.
+[dwl.c](dwl.c) owns wlroots integration. The first extracted modules are [master width](src/layouts/master.c), [view history](src/tags.c), and [presentation statistics](src/render/pacing.c). [client.h](client.h) abstracts native and optional X11 clients. [ime.h](ime.h) handles input methods. [config.def.h](config.def.h) seeds local configuration and refers to C symbols in the compositor. Moving functions across files changes visibility and initialization dependencies.
 
 | Area | Read first | Boundary to preserve |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ First establish the smoke test. Next extract a pure helper with no global wlroot
 - Unmap can leave a snapshot in the transaction's ghost array. Transaction application destroys those nodes, advances late serials, updates visibility and geometry, then recomputes pointer focus and idle inhibition. A visual transition needs separate ownership if it outlives this boundary.
 - Output destruction clears virtual pointer mappings, destroys the scene output before layer surfaces, and unlinks listeners. Do not retain Monitor pointers in history. At shutdown keep the existing listener, XWayland, client, helper, keyboard/IME, backend, timer, display and scene teardown ordering. Backend teardown must precede seat destruction and the scene must outlive monitor cleanup.
 
-### First extraction candidate
+### First extraction (completed in b2935fd)
 
 After C0, move only the master width calculation from `tile` into a pure `int master_width(int width, int count, int nmaster, float mfact)` helper. For a nonempty layout preserve full width when count is at most nmaster, zero for no master and otherwise the existing float multiplication and roundf. Test odd widths, half pixels, and zero, equal and excess master counts. Leave filtering and resize calls in place. The next row depends on the height actually accepted by resize after size constraints. Precomputing every row would change behavior.
 

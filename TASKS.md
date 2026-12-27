@@ -46,11 +46,18 @@ All four assignments started from local develop at `c1d3ddec6d6559650d7435c126be
 - Use bounded waits, failure diagnostics, traps, and only owned PIDs. Avoid host sockets, user startup files and shared temporary filenames. Document dependencies. A missing required tool must never count as a pass.
 - Demonstrate two simultaneous successful runs plus invalid binary, startup timeout and interrupted-run cleanup. Report any unavailable checks. Provide a proposed `make check` recipe and an initial timing method. Leave CI, X11 runtime and comparative benchmarks for follow-ups.
 
-## Wave 1 — Active
+## Wave 1 — First assignments integrated
 
 L1 on develop and A1, B1, C1 on task/A1, task/B1, task/C1 started from 62d31b858d6eaf14872acae234b73aee2fd4431e. Existing isolated worker directories were reused with fresh branches.
 
-Use fresh worktrees from local develop containing D09–D11. The following first slices supersede the broad wave table. Run only the assigned slice. Production wiring in dwl.c and the root Makefile belongs to the lead after review.
+| Task | Source → integrated | Adapter or follow-up |
+| --- | --- | --- |
+| L1 | b2935fd, bea0845, 0036e7e | Master width, launcher/help, runtime IDs and action validation contract |
+| A1 | 2ede274 → 2fd4fb1 | f315b52 replaces all tagset readers and view actions |
+| B1 | fe25060 → 1cd269e | ad841c7 attaches output listeners with reset and cleanup |
+| C1 | 13be1df → da4d9b4 | 0a8ad56 strengthens quoting and sanitizer coverage |
+
+The cards below are historical. The broader Wave 1 feature set remains in progress.
 
 ### L1 — Lead
 
@@ -58,15 +65,15 @@ First extract master_width per ARCHITECTURE.md in a standalone commit with table
 
 ### A1 — Production view selection
 
-**Active. Write only** `src/tags.c`, `src/tags.h`, `tests/tags/`. Implement the pure mask and history portion of D09. Expose a pair of views (mask, zero-based primary, all flag) and init, select, toggle and previous operations on caller-owned state. Return changed, unchanged or invalid without mutation on error. Keep profiles and focus in the caller. No client registry, allocations or wlroots includes. Provide standalone strict C tests covering 1/9/31 tags, invalid bits, all-tags exits, independent outputs and exact history restoration under UBSan. Supply call examples for view and toggleview.
+**Integrated. Original scope** `src/tags.c`, `src/tags.h`, `tests/tags/`. Implement the pure mask and history portion of D09. Expose a pair of views (mask, zero-based primary, all flag) and init, select, toggle and previous operations on caller-owned state. Return changed, unchanged or invalid without mutation on error. Keep profiles and focus in the caller. No client registry, allocations or wlroots includes. Provide standalone strict C tests covering 1/9/31 tags, invalid bits, all-tags exits, independent outputs and exact history restoration under UBSan. Supply call examples for view and toggleview.
 
 ### B1 — Presentation statistics
 
-**Active. Write only** `src/render/pacing.c`, `src/render/pacing.h`, `tests/pacing/`. Implement a bounded per-output accumulator consuming monotonic nanoseconds, presented/discarded flag and refresh interval in nanoseconds. Return sample counts, discarded count, and interval percentiles with documented window and units. Reset on output changes. Test equal/backward timestamps, dropped events, variable refresh, wraparound and independent outputs. No timers, scene mutation, or fabricated latency measurements. Supply listener and teardown examples against pinned headers for the lead. Dimming follows separately after hit testing is addressed.
+**Integrated. Original scope** `src/render/pacing.c`, `src/render/pacing.h`, `tests/pacing/`. Implement a bounded per-output accumulator consuming monotonic nanoseconds, presented/discarded flag and refresh interval in nanoseconds. Return sample counts, discarded count, and interval percentiles with documented window and units. Reset on output changes. Test equal/backward timestamps, dropped events, variable refresh, wraparound and independent outputs. No timers, scene mutation, or fabricated latency measurements. Supply listener and teardown examples against pinned headers for the lead. Dimming follows separately after hit testing is addressed.
 
 ### C1 — Repeatable build matrix
 
-**Active. Write only** `tests/matrix/`. Provide a local CI entry script and README that export a specified committed revision to a private directory, run clean native and XWayland builds, make check on both, the harness verification once, and the real headless X11 client case. Add a sanitizer lane with explicit leak policy and a dist archive build check. Bound runtimes, fail clearly on missing tools, and clean up on failure. Demonstrate success and an intentional failure. No package installation, network setup or hosted workflow changes.
+**Integrated. Original scope** `tests/matrix/`. Provide a local CI entry script and README that export a specified committed revision to a private directory, run clean native and XWayland builds, make check on both, the harness verification once, and the real headless X11 client case. Add a sanitizer lane with explicit leak policy and a dist archive build check. Bound runtimes, fail clearly on missing tools, and clean up on failure. Demonstrate success and an intentional failure. No package installation, network setup or hosted workflow changes.
 
 ## Subsequent waves — Planned
 
@@ -79,4 +86,4 @@ These are scheduling groups. [PLAN.md](PLAN.md) defines feature acceptance. The 
 | 3 | L3 undo/redo and state reconciliation | A3 groups, swallowing and snapping | B3 overview, previews and effects | C3 command palette, hints and gestures |
 | 4 | L4 persistent sessions and monitor recovery | A4 projects and rules | B4 privacy, gaming and performance | C4 session integration, benchmarks and migration |
 
-Before Wave 1, schedule the M0 launcher and first-login work with the lead. Require stable IDs before history or IPC, committed geometry before moving previews, and a capture policy before caching thumbnails. Assign a separate reviewer for risky rendering, locking, input and IPC changes.
+Require stable IDs before history or IPC, committed geometry before moving previews, and a capture policy before caching thumbnails. Assign a separate reviewer for risky rendering, locking, input and IPC changes.

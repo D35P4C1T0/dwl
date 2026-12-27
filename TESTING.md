@@ -1,62 +1,77 @@
-# Testing the fork
+# Running parallel threads
 
-## Baseline
+## Coordination
 
-Port commit `5762028` targets wlroots 0.21.0-dev at `9c05a3a16c4d7fcd96845a0d396320e13e1f2c77`. See [README.md](README.md) for private prefix setup. The system wlroots 0.20 package alone cannot build this tree.
+Wave 0 and the initial Wave 1 cards are integrated. Check TASKS.md before sending assignments. The owner has authorized the lead to coordinate the three existing threads directly. Keep each isolated directory, check cleanliness, then create a fresh task branch at the assigned local commit. Preserve previous branches. Read the resulting commits and review them in the primary checkout. The prompts below are historical.
 
-Confirmed locally from a clean Git export at `41d2bf5` on CachyOS. Both builds completed and linked libwlroots-0.21.so from the private prefix. The XWayland build also linked libxcb-icccm. Earlier manual nested testing of the port mapped Foot, checked idle inhibitor destruction and exited cleanly. See the L0 results below for subsequent coverage.
+## Wave 1 archive
 
-## Clean build check
+Use one fresh T3 worktree per Gemini thread based on the latest **local develop** containing decisions D09–D11. Copy one prompt per thread.
 
-Run in Bash at repository root. This tests committed HEAD only. Test uncommitted changes separately in the worker's own checkout. The default local build may reuse a customized config.h. A clean export tests the shipped defaults.
+- **A** — Read AGENTS.md and TASKS.md. Take A1 only, implement and test the pure view selection module under D09, commit locally and return the THREADS.md handoff.
+- **B** — Read AGENTS.md and TASKS.md. Take B1 only, implement and test the presentation statistics module under D10, commit locally and return the THREADS.md handoff.
+- **C** — Read AGENTS.md and TASKS.md. Take C1 only, implement and verify the isolated build matrix under D11, commit locally and return the THREADS.md handoff.
 
-```bash
-(
-  set -eu
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  git archive HEAD | tar -x -C "$tmp"
-  cd "$tmp"
-  make -j4
-  ldd ./dwl | grep libwlroots-0.21
-  make clean
-  make -j4 XWAYLAND=-DXWAYLAND XLIBS='xcb xcb-icccm'
-  ldd ./dwl | grep libwlroots-0.21
-)
+The lead owns L1. Wave 0 is complete. Its prompts below are historical.
+
+## Wave 0 archive
+
+In T3, open three Gemini threads in this project, each in **its own worktree** based on **local develop**, on this machine. Choose the local branch explicitly. GitHub main lacks the port and these instructions. If the UI only offers remote branches, use a local commit as the base where supported or have the lead resolve the base before editing. Do not start multiple threads in the same checkout.
+
+Use one prompt per thread. Opening a thread is the assignment. Tell the lead which IDs are active so it can record them. Do not assign the same ID twice. The lead can work on L0 concurrently.
+
+### Gemini A — Window management
+
+> Take A0 only. Read AGENTS.md and TASKS.md in this worktree and follow their startup checks. Design the per-output tag model and implement the standalone tested C model specified on A0. Keep it independent of the compositor. Commit locally and return the THREADS.md handoff with base and head SHAs.
+
+### Gemini B — Rendering
+
+> Take B0 only. Read AGENTS.md and TASKS.md in this worktree and follow their startup checks. Audit the pinned wlroots renderer, verify SceneFX compatibility from evidence, and build the isolated timing prototype on B0. Leave the live renderer alone. Commit locally and return the THREADS.md handoff with base and head SHAs.
+
+### Gemini C — Build and tests
+
+> Take C0 only. Read AGENTS.md and TASKS.md in this worktree and follow their startup checks. Build the isolated headless smoke test on C0, demonstrate both success and failure cleanup, and document the proposed make target. Commit locally and return the THREADS.md handoff with base and head SHAs.
+
+### Codex lead — This thread or a replacement
+
+> Act as integration lead for the dwl fork on local develop. Read AGENTS.md, TASKS.md, THREADS.md, PLAN.md, ARCHITECTURE.md, DECISIONS.md and TESTING.md. Check Git state and supplied handoffs. Record active assignments, perform the next unblocked lead task, review returned commits, and keep the board current. Leave other worktrees alone. Do not push or launch more agents unless requested.
+
+### Later assignments
+
+> Take task <ID> only from TASKS.md at local develop commit <SHA>. Follow AGENTS.md and the card's write scope, verify dependencies, implement and test the deliverables, commit locally, and return the THREADS.md handoff. Report any interface needs without editing shared files.
+
+Replace the placeholders before sending. Start a fresh worktree at the new base for a new card. A continuing conversation still needs the latest integrated files.
+
+## Worker handoff
+
+Paste this completed block back to the lead. A branch and commit on the same local repository are sufficient. Keep the branch available until integration. No transcript is required.
+
+```text
+Task / status (ready for review or blocked)
+Branch / original base SHA / head SHA
+Files and behavior changed
+Commands run and results, including failure cases
+Skipped checks and reasons
+Interface requests, assumptions and unresolved risks
+Suggested next step
 ```
 
-Clean between variants. Make does not automatically rebuild when only command-line flags change. The version flag can print a version and exit nonzero, so use a client lifecycle to establish readiness.
+For a blocker, include the failing command and relevant error. For a reviewer, give the original card, base, head, and known concerns in a separate read-only thread. Request findings by severity, file and line, reproduction, and missing tests. Reviewers leave fixes to the assigned worker.
 
-## Test boundaries
+## Lead integration loop
 
-- A0 and B0 run their own standalone tests. Report compiler, flags, expected results and exact commands. Test both successful and invalid inputs. Use deterministic inputs and no compositor dependency.
-- C0 provides the first repeatable headless test. Run `make check` or `make check-smoke-verify` as described in the [harness instructions](tests/smoke/README.md). Document any missing client, protocol, or renderer dependency and retain useful errors.
-- For headless tests create a unique mode-0700 runtime directory, unset inherited Wayland/X11 display and socket variables, and set `WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1`. Connect test clients only to the new socket.
-- For nested tests resolve the parent Wayland socket to an absolute path **before** changing the runtime directory. Give only the compositor that parent path and `WLR_BACKENDS=wayland WLR_WL_OUTPUTS=1`. Clients must use the child socket. Do not rely on fixed socket numbers in a shared runtime directory.
-- Capture output, bound startup and shutdown, and clean up owned processes after failure or interruption. A watchdog killing the compositor is a failure for a clean-shutdown test. No global process matching.
-- For XWayland runtime verification use the DISPLAY assigned by the nested compositor, never the host value. Record X11 map and unmap evidence. Physical DRM, VRR, latency and suspend tests require a dedicated session.
+1. Record the ID, branch, and base on the board. Verify the commit is locally reachable with `git cat-file -e <head>^{commit}`. If absent, get a reachable commit or complete patch. Never merge a summary.
+2. Inspect `git log --oneline <base>..<head>`, `git diff --stat <base> <head>`, and the full diff. Check that the base is an ancestor, the change stays in scope, and no unrelated commits came along.
+3. Reproduce the card's checks in isolation. Review lifetimes, invalid input, lock behavior and failure cleanup. Ask for focused changes on the same branch if needed.
+4. Integrate reviewed commits on a clean develop branch in dependency order. Prefer cherry-picking the explicit task commits with provenance. Do not blindly merge stale shared files. Re-run affected tests and both builds after integration.
+5. Record integrated SHAs, evidence, remaining risks, and new decisions. Advance only cards with satisfied dependencies. Keep main as the release branch. Publishing is a separate owner decision.
 
-## Evidence
+Threads do not automatically notify each other or continuously watch branches. The owner can simply send the lead “Review A0 on branch X at SHA Y” with the handoff when ready.
 
-Include commands, commit, configuration, result, relevant logs, skipped checks and reasons. Use [PLAN.md](PLAN.md) for the comparison protocol. Never report a benchmark or integration pass from a prototype alone.
+## Wave 1 integration
 
-## L0 client integration checks
+Run `tests/matrix/ci.sh HEAD` against a committed tree. The [matrix guide](tests/matrix/README.md) describes the four clean lanes. An invalid revision must fail before building. `make check-unit` covers master-width rounding, tag history (203 checks), and presentation statistics (512 checks). `make check` also exercises launcher selection with stub executables and the native client lifecycle.
 
-From the repository root, use a temporary export as above. The driver requires GNU timeout and tail, awk, wayland-info, Foot, Xwayland and xmessage. Nested mode needs a running Wayland parent. Run these commands inside the clean build subshell after changing to the export directory.
+The lead verified the integrated compositor on a private headless Pixman display using a temporary virtual keyboard client. Alt+2, Alt+Ctrl+3, Alt+0, Alt+Tab twice, then Alt+1 produced masks 2, 6, 511, 6, 511, 1 with the default nine tags. This was a manual integration check. Retain the sequence as a regression case for a future automated input fixture.
 
-```sh
-make -j4
-tests/integration/clients.sh native
-tests/integration/clients.sh nested
-make clean
-make -j4 XWAYLAND=-DXWAYLAND XLIBS='xcb xcb-icccm'
-tests/integration/clients.sh x11
-```
-
-On CachyOS at c1d3dde, both builds passed. Headless Pixman and nested Wayland each mapped and unmapped Foot. Headless XWayland mapped and unmapped xmessage on the DISPLAY supplied to the startup child. The driver checked the title and subsequent empty selection on the same output, reconnected with wayland-info, and required clean shutdown. X11 mode correctly failed with a native-only binary. Foot warned about missing xdg-toplevel-icon and xmessage about font charsets. These tests check lifecycle, not pixel correctness.
-
-The headless native case also passed with `CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer'`, `ASAN_OPTIONS=detect_leaks=0` and `UBSAN_OPTIONS=halt_on_error=1`. GCC warned about a possible null format at util.h:25. Leak detection, physical outputs and comparative benchmarks remain unverified.
-
-## Wave 0 acceptance
-
-On local develop through f963289, clean exports passed make check on both builds, the real X11 driver, and all six verification groups including parallel runs, invalid binaries, timeout, interruption and missing dependencies. The verifier removes reaped PIDs from cleanup tracking. Repeat prototype checks with `make -C prototypes/tags test asan` (822 checks per run) and `make -C prototypes/render test test-sanitizers` (365 per run). These cover model semantics and interpolation math only. The lead added a guard after a failed profile assertion so subsequent checks cannot dereference a missing profile.
+In debug mode, output reports include presented and discarded event counts and the last 256 valid presentation intervals (p50/p95/p99 in nanoseconds). A headless run emitted presentation data on shutdown. Intervals include idle time and are neither GPU render duration nor input latency. Real VRR hardware remains untested.
