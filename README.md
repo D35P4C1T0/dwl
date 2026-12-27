@@ -83,6 +83,11 @@ tags has its own profile. Alt+Tab restores the previous view.
 | Alt + U or Alt + T | Select centered or ordinary master layout |
 | Alt + minus, equals, or backslash | Decrease, increase, or reset the focused tile's row weight |
 | Alt + S | Launch, raise, or hide the scratch terminal |
+| Alt + R | Enter or finish keyboard resize mode for a tile |
+| Alt + Z | Minimize the focused window |
+| Alt + Shift + Z | Restore the last minimized window in this view |
+| Alt + V | Toggle visibility across tags on this output |
+| Alt + B | Maximize within the usable area or restore the previous placement |
 | Alt + Ctrl + arrow | Move a floating window by 32 logical pixels |
 | Alt + Ctrl + Shift + arrow | Resize a floating window by 32 logical pixels |
 | Alt + Ctrl + C | Center a floating window |
@@ -98,6 +103,18 @@ Centered master puts the first stack window on the right, the next on
 the left, then alternates. With one stack window it uses ordinary tiling.
 Weights start at 100 and change by 25 within 25–400. They follow the
 window until unmap and divide height among windows in the same column.
+
+In resize mode the focused border turns orange and the layout indicator
+reads `[R]`. Left and Right adjust the master share by 5 percentage points.
+Up and Down increase and decrease the focused window's row weight by 25.
+Hold Shift for steps of 1 percentage point or 5 weight units. Enter keeps
+the changes and Escape restores both values. Changing focus ends the mode.
+
+Minimized windows retain their original tags and stop taking up tile space.
+Restore skips windows that have closed. Sticky windows keep their original
+tags and floating or tiled state. Unpinning from another tag can therefore
+hide the window. Maximize respects panels and restores the previous tiling
+position or floating box. Scratchpads have their own visibility controls.
 
 Changing views hides scratchpads. Even the all-tags view keeps them
 hidden until recalled. The default uses Foot with app ID `dwl-scratch`.

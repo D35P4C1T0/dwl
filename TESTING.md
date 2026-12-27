@@ -106,3 +106,22 @@ matrix lanes passed with strict leak detection. A separate three-window
 check measured a centered master growing from 786 to 886 interior pixels
 after dragging 50 pixels outward on the left. Physical hotplug, simultaneous
 input devices, session lock and multiple outputs remain unverified here.
+
+### M1 window actions and output isolation
+
+With the default configuration run `make check-windows check-pointer check-outputs`.
+The first two require Foot. The rendered geometry check also needs grim and
+Python 3. The output test builds a temporary copy with 31 tags, remapping
+key 9 to tag 31. It uses two headless outputs and native SHM clients.
+
+At 52f8a63 all three checks passed normally and with ASan/UBSan, along
+with all four clean matrix lanes. The output test verified view history,
+independent layouts and focus recovery after the remembered client exited
+while hidden. A separate three-terminal check saw a 690-pixel master
+interior grow to 753 then 765 pixels. The two stack interiors changed
+from 347/347 to 308/386. Escape restored both axes. Maximize filled the
+usable output and restoring preserved the committed split.
+
+These checks exercise compositor shortcuts. Client-initiated maximize and
+minimize requests, physical output hotplug and exclusive-input precedence
+still need dedicated tests.
