@@ -4,37 +4,6 @@
  *
  * Caller owns DwlTagViews and any per-tag profiles or focus state.
  * No dynamic allocation, client registry, or wlroots dependencies.
- *
- * Example dwl.c adapters:
- *
- *   void
- *   view(const Arg *arg)
- *   {
- *       DwlTagViewResult res;
- *       uint32_t req = arg ? arg->ui : 0;
- *
- *       if (!selmon)
- *           return;
- *       res = req ? dwl_tag_views_select(&selmon->views, req)
- *                 : dwl_tag_views_previous(&selmon->views);
- *       if (res != DWL_TAG_VIEW_CHANGED)
- *           return;
- *       focusclient(focustop(selmon), NULL, 1);
- *       arrange(selmon);
- *       printstatus();
- *   }
- *
- *   void
- *   toggleview(const Arg *arg)
- *   {
- *       if (!selmon || !arg)
- *           return;
- *       if (dwl_tag_views_toggle(&selmon->views, arg->ui) != DWL_TAG_VIEW_CHANGED)
- *           return;
- *       focusclient(focustop(selmon), NULL, 1);
- *       arrange(selmon);
- *       printstatus();
- *   }
  */
 #ifndef DWL_TAGS_H
 #define DWL_TAGS_H

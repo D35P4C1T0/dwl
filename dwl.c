@@ -81,10 +81,11 @@
 #include "util.h"
 #include "src/layouts/master.h"
 #include "src/render/pacing.h"
+#include "src/tags.h"
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
-#define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->tags & (M)->tagset[(M)->seltags]))
+#define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->tags & (M)->views.cur.mask))
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 
@@ -228,9 +229,8 @@ struct Monitor {
 	struct wlr_box w; /* window area, layout-relative */
 	struct wl_list layers[4]; /* LayerSurface.link */
 	const Layout *lt[2];
-	unsigned int seltags;
 	unsigned int sellt;
-	uint32_t tagset[2];
+	DwlTagViews views;
 	float mfact;
 	int gamma_lut_changed;
 	int nmaster;
@@ -1346,7 +1346,8 @@ createmon(struct wl_listener *listener, void *data)
 
 	wlr_output_state_init(&state);
 	/* Initialize monitor state using configured rules */
-	m->tagset[0] = m->tagset[1] = 1;
+	if (dwl_tag_views_init(&m->views, TAGCOUNT) == DWL_TAG_VIEW_INVALID)
+		die("dwl: TAGCOUNT must be between 1 and 31");
 	for (r = monrules; r < END(monrules); r++) {
 		if (!r->name || strstr(wlr_output->name, r->name)) {
 			m->m.x = r->x;
@@ -2612,7 +2613,7 @@ printstatus(void)
 
 		printf("%s selmon %u\n", m->wlr_output->name, m == selmon);
 		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
-			m->wlr_output->name, occ, m->tagset[m->seltags], sel, urg);
+			m->wlr_output->name, occ, m->views.cur.mask, sel, urg);
 		printf("%s layout %s\n", m->wlr_output->name, m->ltsymbol);
 	}
 	fflush(stdout);
@@ -2961,7 +2962,7 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 	if (m) {
 		/* Make sure window actually overlaps with the monitor */
 		resize(c, c->geom, 0);
-		c->tags = newtags ? newtags : m->tagset[m->seltags]; /* assign tags of target monitor */
+		c->tags = newtags ? newtags : m->views.cur.mask; /* assign tags of target monitor */
 		setfullscreen(c, c->isfullscreen); /* This will call arrange(c->mon) */
 		setfloating(c, c->isfloating);
 	}
@@ -3440,11 +3441,8 @@ toggletag(const Arg *arg)
 void
 toggleview(const Arg *arg)
 {
-	uint32_t newtagset;
-	if (!(newtagset = selmon ? selmon->tagset[selmon->seltags] ^ (arg->ui & TAGMASK) : 0))
+	if (!selmon || dwl_tag_views_toggle(&selmon->views, arg->ui) != DWL_TAG_VIEW_CHANGED)
 		return;
-
-	selmon->tagset[selmon->seltags] = newtagset;
 	focusclient(focustop(selmon), NULL, 1);
 	arrange(selmon);
 	printstatus();
@@ -3774,11 +3772,14 @@ urgent(struct wl_listener *listener, void *data)
 void
 view(const Arg *arg)
 {
-	if (!selmon || (arg->ui & TAGMASK) == selmon->tagset[selmon->seltags])
+	DwlTagViewResult result;
+
+	if (!selmon)
 		return;
-	selmon->seltags ^= 1; /* toggle sel tagset */
-	if (arg->ui & TAGMASK)
-		selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
+	result = arg->ui ? dwl_tag_views_select(&selmon->views, arg->ui)
+			: dwl_tag_views_previous(&selmon->views);
+	if (result != DWL_TAG_VIEW_CHANGED)
+		return;
 	focusclient(focustop(selmon), NULL, 1);
 	arrange(selmon);
 	printstatus();
