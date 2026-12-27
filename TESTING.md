@@ -68,3 +68,9 @@ Run `tests/matrix/ci.sh HEAD` against a committed tree. The [matrix guide](tests
 The lead verified the integrated compositor on a private headless Pixman display using a temporary virtual keyboard client. Alt+2, Alt+Ctrl+3, Alt+0, Alt+Tab twice, then Alt+1 produced masks 2, 6, 511, 6, 511, 1 with the default nine tags. This was a manual integration check. Retain the sequence as a regression case for a future automated input fixture.
 
 In debug mode, output reports include presented and discarded event counts and the last 256 valid presentation intervals (p50/p95/p99 in nanoseconds). A headless run emitted presentation data on shutdown. Intervals include idle time and are neither GPU render duration nor input latency. Real VRR hardware remains untested.
+
+## M1 layout and rendering checks
+
+The full matrix passed at a39e894. The native lane includes `make check-input` for the default nine-tag keyboard configuration. The unit suite includes 58 directional search checks and 66 scene overlay checks including pointer passthrough. Run `tests/integration/clients.sh capture` with grim to check repeated headless output capture. This catches a missing wlroots 0.21 capture-request listener.
+
+Additional manual checks used two Foot clients on headless Pixman. Captured frames showed 8-pixel margins and a 6-pixel split at scale 1, no single-client margin, and an inactive interior changing from RGB 36 to 31 per channel at 15% dimming. Alt+G persisted across a tag round trip. Alt+Left/Right moved focus and Alt+Shift+Right swapped the focused tile. Two virtual outputs independently retained monocle and floating on tag 1. Physical outputs, hardware scanout and GPU-specific behavior remain unverified.

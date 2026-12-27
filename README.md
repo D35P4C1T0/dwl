@@ -68,6 +68,31 @@ make clean && make
 
 To enable XWayland, you should uncomment its flags in `config.mk`.
 
+## Tiling and navigation
+
+Each output remembers a layout pair, master ratio and count, gap toggle,
+and last focused window per tag. Combined views use the current primary
+tag while it remains visible, then the lowest visible tag. Showing all
+tags has its own profile. Alt+Tab restores the previous view.
+
+| Default keys | Action |
+| --- | --- |
+| Alt + arrow | Focus a geometric neighbor on this output |
+| Alt + Shift + arrow | Swap tiled positions and keep focus on the same client |
+| Alt + G | Toggle gaps for this profile |
+| Alt + comma or period | Switch monitors |
+
+These extra layout shortcuts yield to existing bindings in `keys[]`.
+Swapping applies to master-stack tiling. Fullscreen windows and transient
+dialogs take priority over directional navigation.
+
+The defaults are 6 logical pixels between tiles and 8 around them.
+A single tiled client gets no margin. Set `INNER_GAP`, `OUTER_GAP`,
+`SMART_GAPS`, and `DIRECTION_WRAP` in `config.h` to customize this.
+`DIM_INACTIVE` sets the black overlay opacity from `0.0f` (off) to
+`1.0f` (opaque). The default is `0.15f`. Fullscreen clients stay undimmed.
+See [config.def.h](config.def.h) for examples.
+
 ## Configuration
 
 All configuration is done by editing `config.h` and recompiling, in the same

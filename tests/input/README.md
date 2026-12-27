@@ -14,7 +14,7 @@ Repeatable headless Pixman input tests using `zwp_virtual_keyboard_manager_v1` i
 ## Checks
 
 1. **Stock view selection (default)** — Sends `Alt+2`, `Alt+Ctrl+3`, `Alt+0`, `Alt+Tab`, `Alt+Tab`, `Alt+1` and asserts resulting selected tag masks `2,6,511,6,511,1` on the headless output.
-2. **Per-tag layout profiles (`--profiles`, optional)** — Continuing from tag 1, sends `Alt+m` (expects `[M]`), `Alt+2` (expects `[]=` on tag 2), `Alt+1` (expects `[M]` remembered on tag 1), and `Alt+t` (expects `[]=` reset). Expected to fail on the stock baseline (`Alt+2` sees `[M]` instead of `[]=`) until per-tag profiles are integrated in L1b.
+2. **Per-tag layout profiles (`--profiles`, optional)** — Continuing from tag 1, sends `Alt+m` (expects `[M]`), `Alt+2` (expects `[]=` on tag 2), `Alt+1` (expects `[M]` remembered on tag 1), and `Alt+t` (expects `[]=` reset). Included in the native build matrix.
 
 ## Dependencies
 
@@ -33,9 +33,4 @@ Same dependencies already required to build `dwl`:
 ./tests/input/vkb.sh --profiles ./dwl
 ```
 
-## Proposed Makefile integration (lead-owned)
-
-```makefile
-check-input: dwl
-	./tests/input/vkb.sh ./dwl
-```
+Run `make check-input` to test both sequences with the default nine-tag bindings.
