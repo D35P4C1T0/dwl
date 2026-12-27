@@ -375,13 +375,13 @@ fi
 
 if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	scratch_step() {
-		local combo=$1 expected=$2 waited=0
+		local combo=$1 expected=$2 waited=0 mask=${3:-0}
 		env -i "${CLEAN_ENV[@]}" "WAYLAND_DISPLAY=$SOCK" \
 			"$VKB_BIN" --timeout-ms "$STEP_MS" "$combo"
-		until awk -v expected="$expected" '
+		until awk -v expected="$expected" -v mask="$mask" '
 			$2 == "appid" { app=$3 }
 			$2 == "tags" { occupied=$3 }
-			END { exit !(app == expected && occupied == 0) }
+			END { exit !(app == expected && occupied == mask) }
 		' "$LOGDIR/dwl.stdout"; do
 			(( waited < STEP_MS )) || fail_vkb "scratchpad failed after $combo"
 			sleep .02
@@ -402,6 +402,15 @@ if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	[ "$(wc -l <"$WORKDIR/home/launches")" = 2 ] || fail_vkb "scratchpad did not respawn"
 	scratch_step alt+shift+c ""
 	printf '[vkb] scratchpad lifecycle PASS\n'
+	scratch_step alt+a foot 2
+	scratch_step alt+z "" 2
+	scratch_step alt+a foot 2
+	send_and_check alt+1 1
+	scratch_step alt+a foot 2
+	[ "$(wc -l <"$WORKDIR/home/launches")" = 3 ] || fail_vkb "duplicate run-or-raise"
+	scratch_step alt+shift+c ""
+	printf '[vkb] run-or-raise launch, restore and tag recall PASS\n'
+
 fi
 
 # --- Clean compositor shutdown ---

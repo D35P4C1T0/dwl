@@ -102,7 +102,7 @@
 /* enums */
 enum { CurNormal, CurPressed, CurMove, CurResize, CurTile }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
-enum { LyrBg, LyrBottom, LyrTile, LyrPreview, LyrFloat, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
+enum { LyrBg, LyrBottom, LyrTile, LyrPreview, LyrFloat, LyrPinned, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
 	LyrIMPopup, LyrBlock, NUM_LAYERS }; /* scene layers */
 enum { AxisUp, AxisRight, AxisDown, AxisLeft };
 
@@ -135,6 +135,12 @@ typedef struct {
 	time_t retry;
 } Scratchpad;
 
+typedef struct {
+	const char *appid;
+	const char *const *cmd;
+	time_t retry;
+} Launcher;
+
 typedef struct Monitor Monitor;
 typedef struct {
 	/* Must keep this field first */
@@ -146,6 +152,7 @@ typedef struct {
 	Scratchpad *scratch;
 	uint64_t minimized; /* ordering token, zero while shown */
 	int sticky, maximized, wasfloating;
+	int ontop, pin_wasfloating;
 	struct wlr_box unmax; /* relative to usable area */
 	struct render_dim dim;
 	struct wlr_scene_rect *border[4]; /* top, bottom, left, right */
@@ -440,6 +447,8 @@ static void tile(Monitor *m);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
+static void runorraise(const Arg *arg);
+static void toggleontop(const Arg *arg);
 static void togglescratch(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
@@ -622,6 +631,12 @@ static struct wlr_xwayland *xwayland;
 #endif
 static Scratchpad scratchpads[] = { SCRATCHPADS };
 
+#ifndef LAUNCHERS
+#define LAUNCHERS { .appid = "foot", .cmd = (const char *const[]){ \
+	"foot", "--app-id=foot", NULL } }
+#endif
+static Launcher launchers[] = { LAUNCHERS };
+
 /* Explicit bindings in keys[] take precedence. */
 static const Layout centered = { "|M|", centeredmaster };
 typedef struct { int horizontal, vertical, fine; } ResizeStep;
@@ -638,6 +653,8 @@ static const Key resizekeys[] = {
 #undef RESIZEKEY
 };
 static const Key layoutkeys[] = {
+	{ MODKEY, XKB_KEY_a, runorraise, {.ui = 0} },
+	{ MODKEY, XKB_KEY_o, toggleontop, {0} },
 	{ MODKEY, XKB_KEY_r, resizemode, {0} },
 	{ MODKEY, XKB_KEY_z, minimize, {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_z, minimize, {.i = 1} },
@@ -739,6 +756,7 @@ applygeom(Client *c)
 	 * to avoid "real" floating clients be always on top */
 	wlr_scene_node_reparent(&c->scene->node, layers[c->isfullscreen
 			|| (p && p->isfullscreen) ? LyrFS
+			: c->ontop || (p && p->ontop) ? LyrPinned
 			: c->isfloating && layout(c->mon)->arrange ? LyrFloat
 			: LyrTile]);
 
@@ -2418,7 +2436,8 @@ keypress(struct wl_listener *listener, void *data)
 				key->func(&key->arg);
 				handled = 1;
 				repeat = key->func != resizemode && key->func != togglescratch && key->func != minimize
-						&& key->func != togglesticky && key->func != togglemaximized;
+						&& key->func != togglesticky && key->func != togglemaximized
+						&& key->func != runorraise && key->func != toggleontop;
 				break;
 			}
 		}
@@ -2623,6 +2642,9 @@ mapnotify(struct wl_listener *listener, void *data)
 
 	/* Insert this client into client lists. A remap begins a new lifetime. */
 	c->id = nextid();
+	for (i = 0; i < (int)LENGTH(launchers); i++)
+		if (!strcmp(launchers[i].appid, client_get_appid(c)))
+			launchers[i].retry = 0;
 	c->weight = LAYOUT_WEIGHT_DEFAULT;
 	wlr_log(WLR_DEBUG, "client %"PRIu64" mapped", c->id);
 	wl_list_insert(&clients, &c->link);
@@ -4135,7 +4157,7 @@ togglefloating(const Arg *arg)
 {
 	Client *sel = focustop(selmon);
 	/* return if fullscreen */
-	if (sel && !sel->scratch && !sel->isfullscreen && !sel->maximized)
+	if (sel && !sel->scratch && !sel->isfullscreen && !sel->maximized && !sel->ontop)
 		setfloating(sel, !sel->isfloating);
 }
 
@@ -4148,28 +4170,93 @@ togglefullscreen(const Arg *arg)
 }
 
 void
-togglescratch(const Arg *arg)
+toggleontop(const Arg *arg)
 {
-	Client *c, *top;
-	Scratchpad *pad;
+	Client *c = geometrytarget();
+
+	if (!windowaction(c) || c->maximized)
+		return;
+	if (!c->ontop)
+		c->pin_wasfloating = c->isfloating;
+	c->ontop ^= 1;
+	c->isfloating = c->ontop || c->pin_wasfloating;
+	arrange(selmon);
+	printstatus();
+}
+
+static int
+launchblocked(Monitor *m)
+{
+	Client *top = focustop(m);
+
+	return !m || locked || grabc || seat->drag || wlr_seat_keyboard_has_grab(seat)
+			|| (top && (top->isfullscreen || client_get_parent(top)))
+			|| (seat->keyboard_state.focused_surface && (!focused_client
+			|| seat->keyboard_state.focused_surface != client_surface(focused_client)));
+}
+
+static void
+launchonce(const char *const *cmd, time_t *retry)
+{
 	struct timespec now;
 
-	if (locked || !selmon || grabc || arg->ui >= LENGTH(scratchpads))
-		return;
-	top = focustop(selmon);
-	if ((top && (top->isfullscreen || client_get_parent(top)))
-			|| (seat->keyboard_state.focused_surface && (!focused_client
-			|| seat->keyboard_state.focused_surface != client_surface(focused_client))))
-		return;
+	/* Permit a retry after a failed exec or an application that never maps. */
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec >= *retry) {
+		*retry = now.tv_sec + 3;
+		spawn(&(Arg){ .v = cmd });
+	}
+}
 
+void
+runorraise(const Arg *arg)
+{
+	Launcher *app;
+	Client *c, *best = NULL;
+	int rank, best_rank = 0;
+
+	if (arg->ui >= LENGTH(launchers) || launchblocked(selmon))
+		return;
+	app = &launchers[arg->ui];
+	/* Focus order breaks ties. Never move a match off its own output. */
+	wl_list_for_each(c, &fstack, flink) {
+		if (!c->mon || !c->mon->wlr_output->enabled || c->scratch
+				|| client_get_parent(c) || strcmp(client_get_appid(c), app->appid))
+			continue;
+		rank = 1 + (c->mon == selmon) + 2 * !!VISIBLEON(c, c->mon);
+		if (rank > best_rank) {
+			best = c;
+			best_rank = rank;
+		}
+	}
+	if (!best) {
+		launchonce(app->cmd, &app->retry);
+		return;
+	}
+	if (launchblocked(best->mon) || !windowaction(best))
+		return;
+	selmon = best->mon;
+	if (!ONVIEW(best, selmon))
+		view(&(Arg){ .ui = best->tags & -best->tags });
+	if (launchblocked(selmon) || !windowaction(best))
+		return;
+	best->minimized = 0;
+	focusclient(best, NULL, 1);
+	arrange(selmon);
+	printstatus();
+}
+
+void
+togglescratch(const Arg *arg)
+{
+	Client *c;
+	Scratchpad *pad;
+
+	if (arg->ui >= LENGTH(scratchpads) || launchblocked(selmon))
+		return;
 	pad = &scratchpads[arg->ui];
 	if (!pad->owner) {
-		/* Debounce startup but allow retry if the helper failed to exec. */
-		clock_gettime(CLOCK_MONOTONIC, &now);
-		if (now.tv_sec >= pad->retry) {
-			pad->retry = now.tv_sec + 3;
-			spawn(&(Arg){ .v = pad->cmd });
-		}
+		launchonce(pad->cmd, &pad->retry);
 		return;
 	}
 	wl_list_for_each(c, &clients, link) {
@@ -4395,7 +4482,7 @@ unmapnotify(struct wl_listener *listener, void *data)
 			}
 		}
 		c->scratch = NULL;
-		c->sticky = c->maximized = 0;
+		c->sticky = c->maximized = c->ontop = 0;
 		c->minimized = 0;
 		c->id = 0;
 		/* Do not clone the overlay as a pickable buffer in the unmap ghost. */
@@ -4863,6 +4950,8 @@ main(int argc, char *argv[])
 					"  Alt+Arrows       Focus a neighbor\n"
 					"  Alt+Shift+Arrows Swap tiles\n"
 					"  Alt+G            Toggle gaps for this tag\n"
+					"  Alt+A            Launch or raise Foot\n"
+					"  Alt+O            Toggle always-on-top\n"
 					"  Alt+R            Resize tiles with arrows (Shift fine, Enter save, Esc undo)\n"
 					"  Alt+Z            Minimize (add Shift to restore)\n"
 					"  Alt+V / Alt+B    Toggle sticky / maximize\n"

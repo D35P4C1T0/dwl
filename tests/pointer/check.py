@@ -69,6 +69,16 @@ def exercise():
     wait_for(lambda: sample() == initial)
     print("PASS coarse and fine resize, rollback, commit and maximize restoration")
 
+    press("alt+o")
+    wait_for(lambda: sample()[8] == initial[8] and sample()[1271] != initial[8])
+    press("alt+j", "alt+b")
+    wait_for(lambda: sample()[0] == initial[8] and sample()[300] != initial[300])
+    press("alt+e")
+    wait_for(lambda: len(set(sample())) == 1)
+    press("alt+e", "alt+b", "alt+j", "alt+o")
+    wait_for(lambda: sample() == initial)
+    print("PASS pinned tile above maximized window, below fullscreen, then restored")
+
     base = [directory / "drag", "--socket", socket, "--from", "300,200", "--button"]
     sp.run([*base, "right", "--to", "400,200"], env=env, check=True, timeout=5)
     wait_for(lambda: sample().count(initial[300]) == initial.count(initial[300]) + 100)
