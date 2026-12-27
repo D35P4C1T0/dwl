@@ -16,8 +16,8 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/render/dim.c src/layouts/direction.c src/tags.c src/layouts/master.c src/render/pacing.c
-HEADERS = src/render/dim.h src/layouts/direction.h src/tags.h src/layouts/master.h src/render/pacing.h
+SRC = dwl.c src/render/dim.c src/layouts/direction.c src/tags.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
+HEADERS = src/render/dim.h src/layouts/direction.h src/tags.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
 all: dwl
 
@@ -26,6 +26,12 @@ check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
 	"$$dir/master"; \
+	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/columns/test_columns.c src/layouts/columns.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/columns"; \
+	"$$dir/columns"; \
+	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/weights/test_weights.c src/layouts/weights.c $(LDFLAGS) -lm -o "$$dir/weights"; \
+	"$$dir/weights"; \
+	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/floating/test_floating.c src/layouts/floating.c $(LDFLAGS) -lm -o "$$dir/floating"; \
+	"$$dir/floating"; \
 	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/direction/test_direction.c src/layouts/direction.c $(LDFLAGS) -o "$$dir/direction"; \
 	"$$dir/direction"; \
 	$(CC) -Isrc $(DWLDEVCFLAGS) $(CFLAGS) tests/tags/test_tags.c src/tags.c $(LDFLAGS) -o "$$dir/tags"; \

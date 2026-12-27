@@ -230,7 +230,8 @@ done
 
 if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	# Never open an interactive shell in an automated test.
-	CLEAN_ENV+=("REAL_FOOT=$(command -v foot)" "PATH=$BUILDDIR:$PATH")
+	CLEAN_ENV+=("REAL_FOOT=$(command -v foot)")
+	CLEAN_ENV[0]="PATH=$BUILDDIR:$PATH"
 	cat >"$BUILDDIR/foot" <<'STUB'
 #!/bin/sh
 echo launch >>"$HOME/launches"
@@ -367,8 +368,9 @@ if [ "$CHECK_PROFILES" -eq 1 ]; then
 	send_and_check "alt+m" 1 "[M]"
 	send_and_check "alt+2" 2 "[]="
 	send_and_check "alt+1" 1 "[M]"
+	send_and_check "alt+u" 1 "|M|"
 	send_and_check "alt+t" 1 "[]="
-	printf '[vkb] profiles sequence PASS on %s: [M],[]=[tag2],[M][tag1],[]=\n' "$OUTPUT_NAME"
+	printf '[vkb] profiles sequence PASS on %s: [M],[]=[tag2],[M][tag1],|M|,[]=\n' "$OUTPUT_NAME"
 fi
 
 if [ "$CHECK_SCRATCH" -eq 1 ]; then
@@ -389,11 +391,16 @@ if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	scratch_step alt+s dwl-scratch
 	scratch_step alt+s ""
 	send_and_check alt+0 511
+	awk '$2 == "appid" {app=$3} END {exit (app != "")}' "$LOGDIR/dwl.stdout" ||
+		fail_vkb "all tags revealed hidden scratchpad"
 	scratch_step alt+s dwl-scratch
 	scratch_step alt+2 ""
 	scratch_step alt+s dwl-scratch
 	scratch_step alt+shift+c ""
 	[ "$(wc -l <"$WORKDIR/home/launches")" = 1 ] || fail_vkb "duplicate scratchpad"
+	scratch_step alt+s dwl-scratch
+	[ "$(wc -l <"$WORKDIR/home/launches")" = 2 ] || fail_vkb "scratchpad did not respawn"
+	scratch_step alt+shift+c ""
 	printf '[vkb] scratchpad lifecycle PASS\n'
 fi
 

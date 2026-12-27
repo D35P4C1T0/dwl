@@ -55,7 +55,7 @@ static const struct key_entry key_table[] = {
 	{ "0", KEY_0 }, { "1", KEY_1 }, { "2", KEY_2 }, { "3", KEY_3 },
 	{ "4", KEY_4 }, { "5", KEY_5 }, { "6", KEY_6 }, { "7", KEY_7 },
 	{ "8", KEY_8 }, { "9", KEY_9 },
-	{ "tab", KEY_TAB }, { "t", KEY_T }, { "f", KEY_F }, { "m", KEY_M },
+	{ "tab", KEY_TAB }, { "t", KEY_T }, { "u", KEY_U }, { "f", KEY_F }, { "m", KEY_M },
 	{ "s", KEY_S }, { "c", KEY_C }, { "q", KEY_Q }, { "space", KEY_SPACE }, { "return", KEY_ENTER },
 };
 

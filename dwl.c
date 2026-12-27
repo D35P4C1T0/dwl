@@ -80,6 +80,9 @@
 #include "xdg-shell-protocol.h"
 #include "util.h"
 #include "src/layouts/master.h"
+#include "src/layouts/columns.h"
+#include "src/layouts/weights.h"
+#include "src/layouts/floating.h"
 #include "src/layouts/direction.h"
 #include "src/render/pacing.h"
 #include "src/render/dim.h"
@@ -179,6 +182,7 @@ typedef struct {
 	unsigned int bw;
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
+	int weight;
 } Client;
 
 typedef struct {
@@ -410,6 +414,9 @@ static void spawn(const Arg *arg);
 static void startdrag(struct wl_listener *listener, void *data);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
+static void centeredmaster(Monitor *m);
+static void floatkey(const Arg *arg);
+static void setweight(const Arg *arg);
 static void tile(Monitor *m);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
@@ -583,7 +590,23 @@ static struct wlr_xwayland *xwayland;
 static Scratchpad scratchpads[] = { SCRATCHPADS };
 
 /* Explicit bindings in keys[] take precedence. */
+static const Layout centered = { "|M|", centeredmaster };
 static const Key layoutkeys[] = {
+	{ MODKEY, XKB_KEY_u, setlayout, {.v = &centered} },
+	{ MODKEY, XKB_KEY_minus, setweight, {.i = -LAYOUT_WEIGHT_STEP} },
+	{ MODKEY, XKB_KEY_equal, setweight, {.i = LAYOUT_WEIGHT_STEP} },
+	{ MODKEY, XKB_KEY_backslash, setweight, {0} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_c, floatkey, {0} },
+#define FLOATKEY(sym, dx, dy) \
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_##sym, floatkey, \
+		{.v = &(DwlFloatBox){dx, dy, 0, 0}} }, \
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_##sym, floatkey, \
+		{.v = &(DwlFloatBox){0, 0, dx, dy}} }
+	FLOATKEY(Left, -32, 0),
+	FLOATKEY(Right, 32, 0),
+	FLOATKEY(Up, 0, -32),
+	FLOATKEY(Down, 0, 32),
+#undef FLOATKEY
 	{ MODKEY, XKB_KEY_g, togglegaps, {0} },
 	{ MODKEY, XKB_KEY_s, togglescratch, {.ui = 0} },
 #define DIRKEY(sym, dir) \
@@ -1962,7 +1985,8 @@ neighbor(DwlDirection dir, int swap)
 
 	if (locked || !sel || !VISIBLEON(sel, selmon) || sel->isfullscreen
 			|| client_get_parent(sel) || seat->keyboard_state.focused_surface != client_surface(sel)
-			|| (swap && (sel->isfloating || layout(selmon)->arrange != tile)))
+			|| (swap && (sel->isfloating || (layout(selmon)->arrange != tile
+				&& layout(selmon)->arrange != centeredmaster))))
 		return NULL;
 	if (!dwl_dir_search_init(&search, dir, sel->id, clientrect(sel), DIRECTION_WRAP))
 		return NULL;
@@ -2319,15 +2343,19 @@ locksession(struct wl_listener *listener, void *data)
 	wlr_session_lock_v1_send_locked(session_lock);
 }
 
+static DwlFloatBox
+floatbox(struct wlr_box b)
+{
+	return (DwlFloatBox){ b.x, b.y, b.width, b.height };
+}
+
 static void
 centerscratch(Client *c, Monitor *m)
 {
-	struct wlr_box area = m->w;
+	DwlFloatBox next;
 
-	c->geom.width = MIN(c->geom.width, area.width);
-	c->geom.height = MIN(c->geom.height, area.height);
-	c->geom.x = area.x + (area.width - c->geom.width) / 2;
-	c->geom.y = area.y + (area.height - c->geom.height) / 2;
+	if (dwl_float_center(floatbox(c->geom), floatbox(m->w), 1, 1, &next))
+		c->geom = (struct wlr_box){ next.x, next.y, next.width, next.height };
 }
 
 static Scratchpad *
@@ -2404,6 +2432,7 @@ mapnotify(struct wl_listener *listener, void *data)
 
 	/* Insert this client into client lists. A remap begins a new lifetime. */
 	c->id = nextid();
+	c->weight = LAYOUT_WEIGHT_DEFAULT;
 	wlr_log(WLR_DEBUG, "client %"PRIu64" mapped", c->id);
 	wl_list_insert(&clients, &c->link);
 	wl_list_insert(&fstack, &c->flink);
@@ -3593,12 +3622,15 @@ tagmon(const Arg *arg)
 		setmon(sel, dirtomon(arg->i), 0);
 }
 
-void
-tile(Monitor *m)
+static void
+arrangetiles(Monitor *m, int center)
 {
 	TagProfile *p = profile(m);
 	struct wlr_box area = m->w;
-	int n = 0, i = 0, used[2] = {0}, columns, rows, masters, mw, xgap, ygap;
+	DwlColumnsPlan plan;
+	int64_t weights[DWL_COLUMNS_MAX] = {0};
+	int used[DWL_COLUMNS_MAX] = {0};
+	int n = 0, i = 0, columns, rows, masters, col, ygap;
 	int inner = p->gaps_disabled ? 0 : INNER_GAP;
 	int outer = p->gaps_disabled ? 0 : OUTER_GAP;
 	int minimum = 1 + 2 * (int)borderpx;
@@ -3612,7 +3644,9 @@ tile(Monitor *m)
 
 	masters = MIN(n, MAX(0, p->nmaster));
 	columns = masters && masters < n ? 2 : 1;
-	rows = MAX(masters, n - masters);
+	if (center && masters && n - masters >= 2)
+		columns = 3;
+	rows = MAX(masters, columns == 3 ? (n - masters + 1) / 2 : n - masters);
 	if (SMART_GAPS && n == 1)
 		outer = 0;
 	outer = tile_gap(area.width, columns, minimum, outer, 1);
@@ -3621,28 +3655,91 @@ tile(Monitor *m)
 	area.y += outer;
 	area.width -= 2 * outer;
 	area.height -= 2 * outer;
-	xgap = tile_gap(area.width, columns, minimum, inner, 0);
+	if (!dwl_columns_plan(&plan, area.width, n, masters, p->mfact, inner, minimum, center))
+		return;
 	ygap = tile_gap(area.height, rows, minimum, inner, 0);
-	mw = master_width(area.width - xgap, n, masters, p->mfact);
-	if (columns == 2 && area.width - xgap >= 2 * minimum)
-		mw = MAX(minimum, MIN(mw, area.width - xgap - minimum));
-
 	wl_list_for_each(c, &clients, link) {
-		int stack, remaining, height;
+		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
+			weights[dwl_columns_for_index(&plan, i++)] += c->weight;
+	}
+	i = 0;
+	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
-		stack = i >= masters;
-		remaining = (stack ? n : masters) - i;
-		height = (area.height - used[stack] - (remaining - 1) * ygap) / remaining;
+		col = dwl_columns_for_index(&plan, i++);
 		resize(c, (struct wlr_box){
-			.x = area.x + (stack ? mw + xgap : 0),
-			.y = area.y + used[stack],
-			.width = stack ? area.width - mw - xgap : mw,
-			.height = height,
+			.x = area.x + plan.cols[col].x,
+			.y = area.y + used[col],
+			.width = plan.cols[col].width,
+			.height = layout_weight_row_height(area.height - used[col],
+					plan.cols[col].count--, ygap, minimum, c->weight, weights[col]),
 		}, 0);
-		used[stack] += c->geom.height + ygap;
-		i++;
+		weights[col] -= c->weight;
+		used[col] += c->geom.height + ygap;
 	}
+}
+
+void
+tile(Monitor *m)
+{
+	arrangetiles(m, 0);
+}
+
+void
+centeredmaster(Monitor *m)
+{
+	arrangetiles(m, 1);
+}
+
+static Client *
+geometrytarget(void)
+{
+	Client *c = focused_client;
+
+	if (locked || grabc || !c || !VISIBLEON(c, selmon) || c->isfullscreen
+			|| seat->keyboard_state.focused_surface != client_surface(c))
+		return NULL;
+	return c;
+}
+
+void
+setweight(const Arg *arg)
+{
+	Client *c = geometrytarget();
+
+	if (!c || c->isfloating || (layout(selmon)->arrange != tile
+			&& layout(selmon)->arrange != centeredmaster))
+		return;
+	c->weight = arg->i ? layout_weight_adjust(c->weight, arg->i) : LAYOUT_WEIGHT_DEFAULT;
+	arrange(selmon);
+}
+
+void
+floatkey(const Arg *arg)
+{
+	Client *c = geometrytarget();
+	const DwlFloatBox *delta = arg->v;
+	DwlFloatBox cur, area, next;
+	struct wlr_box min = {0}, max = {0};
+	int ok, bw;
+
+	if (!c || (!c->isfloating && layout(selmon)->arrange))
+		return;
+	cur = floatbox(c->geom);
+	area = floatbox(selmon->w);
+	client_get_size_hints(c, &max, &min);
+	bw = 2 * (int)c->bw;
+	min.width = MIN(MAX(1, min.width), INT_MAX - bw) + bw;
+	min.height = MIN(MAX(1, min.height), INT_MAX - bw) + bw;
+	if (!delta)
+		ok = dwl_float_center(cur, area, min.width, min.height, &next);
+	else if (delta->width || delta->height)
+		ok = dwl_float_resize(cur, delta->width, delta->height, area,
+				min.width, min.height, &next);
+	else
+		ok = dwl_float_move(cur, delta->x, delta->y, area, &next);
+	if (ok)
+		resize(c, (struct wlr_box){ next.x, next.y, next.width, next.height }, 0);
 }
 
 void
@@ -4382,6 +4479,11 @@ main(int argc, char *argv[])
 					"  Alt+Arrows       Focus a neighbor\n"
 					"  Alt+Shift+Arrows Swap tiles\n"
 					"  Alt+G            Toggle gaps for this tag\n"
+					"  Alt+U / Alt+T    Centered / ordinary master layout\n"
+					"  Alt+- / = / \\    Decrease / increase / reset row weight\n"
+					"  Alt+S            Toggle scratch terminal\n"
+					"  Alt+Ctrl+Arrows  Move floating window (add Shift to resize)\n"
+					"  Alt+Ctrl+C       Center floating window\n"
 					"  Alt+Shift+C      Close window\n"
 					"  Alt+Shift+Q      Exit dwl");
 			return EXIT_SUCCESS;
