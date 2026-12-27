@@ -80,6 +80,8 @@
 #include "xdg-shell-protocol.h"
 #include "util.h"
 #include "src/layouts/master.h"
+#include "src/layouts/split.h"
+#include "src/render/preview.h"
 #include "src/layouts/columns.h"
 #include "src/layouts/weights.h"
 #include "src/layouts/floating.h"
@@ -96,9 +98,9 @@
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 
 /* enums */
-enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
+enum { CurNormal, CurPressed, CurMove, CurResize, CurTile }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
-enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
+enum { LyrBg, LyrBottom, LyrTile, LyrPreview, LyrFloat, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
 	LyrIMPopup, LyrBlock, NUM_LAYERS }; /* scene layers */
 enum { AxisUp, AxisRight, AxisDown, AxisLeft };
 
@@ -256,6 +258,7 @@ struct Monitor {
 	struct wl_list layers[4]; /* LayerSurface.link */
 	DwlTagViews views;
 	TagProfile profiles[DWL_TAGS_MAX + 1]; /* last slot is the all-tags view */
+	int split_width, split_centered; /* active layout, excluding gaps */
 	int gamma_lut_changed;
 	char ltsymbol[16];
 	int asleep;
@@ -314,6 +317,8 @@ static void arrangelayer(Monitor *m, struct wl_list *list,
 static void arrangelayers(Monitor *m);
 static void axisnotify(struct wl_listener *listener, void *data);
 static void beginmove(Client *c);
+static void canceltiledrag(void);
+static void swaptiles(Client *other);
 static void buttonpress(struct wl_listener *listener, void *data);
 static void capturerequest(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
@@ -493,6 +498,15 @@ static struct wlr_seat *seat;
 static KeyboardGroup *kb_group;
 static unsigned int cursor_mode;
 static Client *grabc;
+static struct render_preview preview;
+static struct {
+	struct wl_listener destroy;
+	struct wlr_pointer *pointer;
+	uint32_t button;
+	double start;
+	float ratio;
+	int left;
+} tiledrag;
 static int grabcx, grabcy; /* client-relative */
 
 static struct wlr_output_layout *output_layout;
@@ -758,6 +772,10 @@ arrange(Monitor *m)
 	Client *c;
 	int tiled = 0;
 
+	if (cursor_mode == CurTile && grabc->mon == m)
+		canceltiledrag();
+	m->split_width = 0;
+
 	if (!m->wlr_output->enabled)
 		return;
 
@@ -897,6 +915,68 @@ beginmove(Client *c)
 	wlr_cursor_set_xcursor(cursor, cursor_mgr, "all-scroll");
 }
 
+static void
+canceltiledrag(void)
+{
+	if (cursor_mode != CurTile)
+		return;
+	wl_list_remove(&tiledrag.destroy.link);
+	tiledrag.pointer = NULL;
+	render_preview_hide(&preview);
+	wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+	cursor_mode = CurNormal;
+	grabc = NULL;
+}
+
+static void
+tiledragdestroy(struct wl_listener *listener, void *data)
+{
+	canceltiledrag();
+}
+
+static int
+drageligible(Client *c)
+{
+	return c && VISIBLEON(c, selmon) && !client_is_unmanaged(c)
+			&& !c->isfloating && !c->isfullscreen && !client_get_parent(c)
+			&& (layout(selmon)->arrange == tile || layout(selmon)->arrange == centeredmaster);
+}
+
+static Client *
+droptarget(void)
+{
+	Client *c = NULL;
+
+	if (locked || !drageligible(grabc) || grabc != focused_client
+			|| seat->keyboard_state.focused_surface != client_surface(grabc)
+			|| xytomon(cursor->x, cursor->y) != selmon)
+		return NULL;
+	xytonode(cursor->x, cursor->y, NULL, &c, NULL, NULL, NULL);
+	return c != grabc && drageligible(c) ? c : NULL;
+}
+
+static int
+begintiledrag(Client *c, struct wlr_pointer_button_event *event)
+{
+	uint32_t button = event->button;
+
+	if ((button != BTN_LEFT && button != BTN_RIGHT) || !drageligible(c)
+			|| c != focused_client || seat->keyboard_state.focused_surface != client_surface(c)
+			|| (button == BTN_RIGHT && !selmon->split_width) || seat->drag || active_constraint
+			|| wlr_seat_pointer_has_grab(seat) || wlr_seat_keyboard_has_grab(seat))
+		return 0;
+	tiledrag.pointer = event->pointer;
+	LISTEN(&event->pointer->base.events.destroy, &tiledrag.destroy, tiledragdestroy);
+	tiledrag.button = button;
+	tiledrag.start = cursor->x;
+	tiledrag.ratio = profile(selmon)->mfact;
+	tiledrag.left = cursor->x < selmon->w.x + selmon->w.width / 2.0;
+	grabc = c;
+	cursor_mode = CurTile;
+	wlr_cursor_set_xcursor(cursor, cursor_mgr, button == BTN_LEFT ? "move" : "ew-resize");
+	return 1;
+}
+
 void
 buttonpress(struct wl_listener *listener, void *data)
 {
@@ -908,6 +988,20 @@ buttonpress(struct wl_listener *listener, void *data)
 	const Button *b;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
+
+	if (cursor_mode == CurTile) {
+		if (event->pointer == tiledrag.pointer && event->button == tiledrag.button
+				&& event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+			Client *target = event->button == BTN_LEFT ? droptarget() : NULL;
+
+			canceltiledrag();
+			if (target)
+				swaptiles(target);
+			wlr_seat_pointer_clear_focus(seat);
+			motionnotify(0, NULL, 0, 0, 0, 0);
+		}
+		return;
+	}
 
 	switch (event->state) {
 	case WL_POINTER_BUTTON_STATE_PRESSED:
@@ -934,6 +1028,8 @@ buttonpress(struct wl_listener *listener, void *data)
 				return;
 			}
 		}
+		if (CLEANMASK(mods) == (MODKEY|WLR_MODIFIER_CTRL) && begintiledrag(c, event))
+			return;
 		break;
 	case WL_POINTER_BUTTON_STATE_RELEASED:
 		/* If you released any buttons, we exit interactive move/resize mode. */
@@ -1023,6 +1119,8 @@ cleanup(void)
 {
 	char **name;
 
+	canceltiledrag();
+	render_preview_finish(&preview);
 	cleanuplisteners();
 #ifdef XWAYLAND
 	wlr_xwayland_destroy(xwayland);
@@ -1110,6 +1208,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	struct wlr_virtual_pointer_v1 *pointer;
 	size_t i;
 
+	canceltiledrag();
 	/* wlr_cursor doesn't forget the output of the devices mapped to it */
 	wl_list_for_each(pointer, &virtual_pointer_mgr->virtual_pointers, link) {
 		if (pointer->pointer.base.data == m->wlr_output)
@@ -1920,6 +2019,9 @@ focusclient(Client *c, LayerSurface *l, int lift)
 	if (locked)
 		return;
 
+	if (cursor_mode == CurTile && c != grabc)
+		canceltiledrag();
+
 	/* Raise client in stacking order if requested */
 	if (c && lift)
 		wlr_scene_node_raise_to_top(&c->scene->node);
@@ -2038,7 +2140,12 @@ focusdir(const Arg *arg)
 void
 swapdir(const Arg *arg)
 {
-	Client *other = neighbor(arg->i, 1);
+	swaptiles(neighbor(arg->i, 1));
+}
+
+static void
+swaptiles(Client *other)
+{
 	struct wl_list slot, *sel;
 
 	if (!other)
@@ -2575,6 +2682,9 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	LayerSurface *l = NULL, *focusedl = NULL;
 	struct wlr_surface *surface = NULL;
 
+	if (cursor_mode == CurTile && device != &tiledrag.pointer->base)
+		return;
+
 	/* time is 0 in internal calls meant to restore pointer focus. */
 	if (time) {
 		wlr_relative_pointer_manager_v1_send_relative_motion(
@@ -2605,7 +2715,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 		/* Update selmon (even while dragging a window) */
-		if (sloppyfocus)
+		if (sloppyfocus && cursor_mode != CurTile)
 			selmon = xytomon(cursor->x, cursor->y);
 	}
 
@@ -2613,6 +2723,32 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	wlr_scene_node_set_position(&drag_icon->node, (int)round(cursor->x), (int)round(cursor->y));
 
 	/* If we are currently grabbing the mouse, handle and return */
+	if (cursor_mode == CurTile) {
+		float ratio;
+
+		if (!drageligible(grabc) || focused_client != grabc || locked
+				|| seat->keyboard_state.focused_surface != client_surface(grabc)) {
+			canceltiledrag();
+			return;
+		}
+		if (tiledrag.button == BTN_LEFT) {
+			if ((c = droptarget()))
+				render_preview_show(&preview, c->current.x, c->current.y,
+						c->current.width, c->current.height);
+			else
+				render_preview_hide(&preview);
+		} else {
+			ratio = split_ratio(tiledrag.ratio, tiledrag.start, cursor->x,
+					selmon->split_width, selmon->split_centered, tiledrag.left);
+			if (ratio != profile(selmon)->mfact) {
+				profile(selmon)->mfact = ratio;
+				/* Keep this grab alive only for its own layout updates. */
+				layout(selmon)->arrange(selmon);
+				transactionschedule();
+			}
+		}
+		return;
+	}
 	if (cursor_mode == CurMove) {
 		if (!selmon)
 			return;
@@ -2682,8 +2818,10 @@ moveresize(const Arg *arg)
 	if (cursor_mode != CurNormal && cursor_mode != CurPressed)
 		return;
 	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
-	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen || !grabc->mon)
+	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen || !grabc->mon) {
+		grabc = NULL;
 		return;
+	}
 
 	/* Float the window and tell motionnotify to grab it */
 	if (layout(grabc->mon)->arrange)
@@ -3301,6 +3439,7 @@ setup(void)
 	root_bg = wlr_scene_rect_create(&scene->tree, 0, 0, rootcolor);
 	for (i = 0; i < NUM_LAYERS; i++)
 		layers[i] = wlr_scene_tree_create(&scene->tree);
+	render_preview_init(&preview, layers[LyrPreview], (const float[]){0.2f, 0.6f, 1.0f, 0.38f});
 	drag_icon = wlr_scene_tree_create(&scene->tree);
 	wlr_scene_node_place_below(&drag_icon->node, &layers[LyrBlock]->node);
 
@@ -3678,6 +3817,8 @@ arrangetiles(Monitor *m, int center)
 	area.height -= 2 * outer;
 	if (!dwl_columns_plan(&plan, area.width, n, masters, p->mfact, inner, minimum, center))
 		return;
+	m->split_centered = plan.centered;
+	m->split_width = plan.count > 1 ? area.width - (plan.count - 1) * plan.gap : 0;
 	ygap = tile_gap(area.height, rows, minimum, inner, 0);
 	wl_list_for_each(c, &clients, link) {
 		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
@@ -4014,6 +4155,7 @@ unmapnotify(struct wl_listener *listener, void *data)
 	Client *c = wl_container_of(listener, c, unmap);
 	struct wlr_scene_node *ghost, **slot;
 	if (c == grabc) {
+		canceltiledrag();
 		cursor_mode = CurNormal;
 		grabc = NULL;
 	}

@@ -10,7 +10,7 @@
  *   vptr-drag --socket /abs/private/dir/wayland-0 --button left|right
  *             --from X0,Y0 --to X1,Y1
  *             [--mods alt+ctrl|alt|ctrl|shift|none]
- *             [--extent WxH] [--steps N] [--timeout-ms MS]
+ *             [--extent WxH] [--steps N] [--wait-release] [--timeout-ms MS]
  *
  * Exit codes:
  *   0  success
@@ -412,7 +412,7 @@ usage(const char *argv0)
 	fprintf(stderr,
 		"usage: %s --socket /abs/private/dir/wayland-N --button left|right\n"
 		"          --from X0,Y0 --to X1,Y1 [--mods alt+ctrl|alt|none]\n"
-		"          [--extent WxH] [--steps N] [--timeout-ms MS]\n",
+		"          [--extent WxH] [--steps N] [--wait-release] [--timeout-ms MS]\n",
 		argv0);
 }
 
@@ -436,7 +436,7 @@ main(int argc, char *argv[])
 	char sock_name[256];
 	int ext_w = DEFAULT_EXTENT_W, ext_h = DEFAULT_EXTENT_H;
 	int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-	int steps = DEFAULT_STEPS;
+	int steps = DEFAULT_STEPS, wait_release = 0;
 	int timeout_ms = DEFAULT_TIMEOUT_MS;
 	uint32_t btn_code = 0;
 	uint32_t mods = 0;
@@ -459,6 +459,8 @@ main(int argc, char *argv[])
 				fprintf(stderr, "vptr-drag: invalid --extent\n");
 				return 1;
 			}
+		} else if (strcmp(argv[i], "--wait-release") == 0) {
+			wait_release = 1;
 		} else if (strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
 			if (parse_uint_range(argv[++i], 1, 1000, &steps) < 0) {
 				fprintf(stderr, "vptr-drag: invalid --steps\n");
@@ -616,6 +618,17 @@ main(int argc, char *argv[])
 		zwlr_virtual_pointer_v1_frame(app.vp);
 		if (roundtrip_timeout(app.display, timeout_ms) < 0) {
 			fprintf(stderr, "vptr-drag: drag step %d roundtrip failed\n", i);
+			rc = 1;
+			goto out;
+		}
+	}
+
+	if (wait_release) {
+		struct pollfd fd = { .fd = STDIN_FILENO, .events = POLLIN };
+
+		puts("VPTR_HELD");
+		fflush(stdout);
+		if (poll(&fd, 1, timeout_ms) <= 0 || getchar() == EOF) {
 			rc = 1;
 			goto out;
 		}

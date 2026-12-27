@@ -1,0 +1,89 @@
+"""Measure border, split and drop behavior on a private 1280x720 Pixman output."""
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+
+def build(directory):
+    sources = []
+    for protocol in ("virtual-keyboard-unstable-v1", "wlr-virtual-pointer-unstable-v1"):
+        for mode, suffix in (("client-header", "h"), ("private-code", "c")):
+            dest = directory / f"{protocol}-client-protocol.{suffix}"
+            sp.run(["wayland-scanner", mode, f"protocols/{protocol}.xml", dest], check=True)
+        sources.append(dest)
+    flags = sp.check_output(["pkg-config", "--cflags", "--libs", "wayland-client",
+                             "xkbcommon"], text=True).split()
+    sp.run(["cc", "-I", directory, "tests/pointer/vptr-drag.c", *sources, *flags,
+            "-o", directory / "drag"], check=True)
+
+
+def wait_for(predicate):
+    deadline = time.monotonic() + 4
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"timed out waiting for {predicate.__name__}")
+        time.sleep(.04)
+
+
+def sample():
+    ppm = sp.check_output(["grim", "-t", "ppm", "-"], env=env, timeout=3)
+    magic, size, depth, pixels = ppm.split(b"\n", 3)
+    if (magic, size, depth) != (b"P6", b"1280 720", b"255"):
+        raise RuntimeError("unexpected frame format")
+    row = pixels[200 * 1280 * 3:201 * 1280 * 3]
+    return [row[x:x+3] for x in range(0, len(row), 3)]
+
+
+def exercise():
+    wait_for(socket.is_socket)
+    for name in ("first", "second"):
+        children.append(sp.Popen(["foot", "-c", "/dev/null", "--app-id", name,
+                                  "sleep", "30"], env=env, stderr=sp.DEVNULL))
+        wait_for(lambda: f"appid {name}\n" in status.read_text())
+        if name == "first":
+            wait_for(lambda: len(set(sample())) == 1)
+    wait_for(lambda: sample()[8] == bytes((0, 85, 119)))
+    initial = sample()
+    base = [directory / "drag", "--socket", socket, "--from", "300,200", "--button"]
+    sp.run([*base, "right", "--to", "400,200"], env=env, check=True, timeout=5)
+    wait_for(lambda: sample().count(initial[300]) == initial.count(initial[300]) + 100)
+    wider = sample()
+    held = sp.Popen([*base, "left", "--to", "1100,200", "--wait-release"],
+                    stdin=sp.PIPE, stdout=sp.PIPE, env=env)
+    children.append(held)
+    if held.stdout.readline() != b"VPTR_HELD\n":
+        raise RuntimeError("pointer did not reach target")
+    wait_for(lambda: sample()[1100][2] > wider[1100][2] + 30)
+    held.communicate(b"\n", timeout=5)
+    if held.returncode:
+        raise RuntimeError("drop failed")
+    wait_for(lambda: sample()[8] != initial[8] and sample()[1271] == initial[8])
+    print("PASS smart borders, split width, visible preview and tile swap")
+
+
+with tempfile.TemporaryDirectory(prefix="dwl-pointer-", dir="/tmp") as tmp:
+    directory = Path(tmp)
+    socket = directory / "wayland-0"
+    status = directory / "status"
+    build(directory)
+    env = dict(PATH=os.environ["PATH"], HOME=tmp, XDG_RUNTIME_DIR=tmp,
+               WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS="1")
+    children = []
+    with status.open("w") as stream:
+        server = sp.Popen([sys.argv[1]], env=env, stdout=stream)
+    env["WAYLAND_DISPLAY"] = socket.name
+    try:
+        exercise()
+    finally:
+        for proc in reversed(children + [server]):
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except sp.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    if server.returncode:
+        raise RuntimeError(f"dwl exit {server.returncode}")
