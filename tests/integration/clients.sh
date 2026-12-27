@@ -2,9 +2,9 @@
 # Exercise the exact sockets exported by dwl to its startup command.
 set -eu
 case "${1-}" in
-native|x11) backend=headless ;;
+native|x11|capture) backend=headless ;;
 nested) backend=wayland ;;
-*) echo "usage: $0 native|nested|x11 [dwl-binary]" >&2; exit 2 ;;
+*) echo "usage: $0 native|nested|x11|capture [dwl-binary]" >&2; exit 2 ;;
 esac
 binary=${2:-./dwl}
 if [ "$backend" = wayland ]; then
@@ -46,6 +46,14 @@ WAYLAND_DISPLAY=$(cat "$dir/socket")
 export WAYLAND_DISPLAY
 [ -S "$dir/$WAYLAND_DISPLAY" ]
 timeout 5 wayland-info >/dev/null
+if [ "$1" = capture ]; then
+	for n in 1 2; do
+		timeout 5 grim -t ppm "$dir/frame$n.ppm"
+		[ "$(head -c 2 "$dir/frame$n.ppm")" = P6 ]
+	done
+	timeout 5 wayland-info >/dev/null
+	exit 0
+fi
 if [ "$1" = x11 ]; then
 	DISPLAY=$(cat "$dir/display")
 	export DISPLAY

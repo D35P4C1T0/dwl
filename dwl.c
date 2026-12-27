@@ -518,6 +518,7 @@ static struct wl_listener request_start_drag = {.notify = requeststartdrag};
 static struct wl_listener start_drag = {.notify = startdrag};
 static struct wl_listener drag_destroy = {.notify = destroydrag};
 static struct wl_listener new_session_lock = {.notify = locksession};
+static struct wl_listener output_capture_request;
 static struct wl_listener new_foreign_toplevel_capture_request = {.notify = capturerequest};
 
 #ifdef XWAYLAND
@@ -867,6 +868,21 @@ buttonpress(struct wl_listener *listener, void *data)
 			event->time_msec, event->button, event->state);
 }
 
+static void
+captureoutput(struct wl_listener *listener, void *data)
+{
+	struct wlr_ext_output_image_capture_source_manager_v1_request_event *request = data;
+	struct wlr_ext_image_capture_source_v1 *source;
+
+	/* wlroots owns the raw source for the lifetime of this output. */
+	source = wlr_ext_image_capture_source_v1_create_with_raw_output(request->output);
+	if (!source) {
+		wl_client_post_no_memory(request->client);
+		return;
+	}
+	wlr_ext_output_image_capture_source_manager_v1_request_accept(request, source);
+}
+
 void
 capturerequest(struct wl_listener *listener, void *data)
 {
@@ -1070,6 +1086,7 @@ cleanuplisteners(void)
 	wl_list_remove(&request_start_drag.link);
 	wl_list_remove(&start_drag.link);
 	wl_list_remove(&new_session_lock.link);
+	wl_list_remove(&output_capture_request.link);
 	wl_list_remove(&new_foreign_toplevel_capture_request.link);
 #ifdef XWAYLAND
 	if (xwayland) {
@@ -3053,6 +3070,7 @@ setsel(struct wl_listener *listener, void *data)
 void
 setup(void)
 {
+	struct wlr_ext_output_image_capture_source_manager_v1 *output_capture;
 	int drm_fd, i, sig[] = {SIGCHLD, SIGINT, SIGTERM, SIGPIPE};
 	struct sigaction sa = {.sa_flags = SA_RESTART, .sa_handler = handlesig};
 	sigemptyset(&sa.sa_mask);
@@ -3128,7 +3146,10 @@ setup(void)
 	wlr_export_dmabuf_manager_v1_create(dpy);
 	wlr_screencopy_manager_v1_create(dpy);
 	wlr_ext_image_copy_capture_manager_v1_create(dpy, 1);
-	wlr_ext_output_image_capture_source_manager_v1_create(dpy, 1);
+	output_capture = wlr_ext_output_image_capture_source_manager_v1_create(dpy, 1);
+	if (!output_capture)
+		die("dwl: failed to create output capture manager");
+	LISTEN(&output_capture->events.capture_request, &output_capture_request, captureoutput);
 	wlr_data_control_manager_v1_create(dpy);
 	wlr_ext_data_control_manager_v1_create(dpy, 1);
 	wlr_primary_selection_v1_device_manager_create(dpy);
