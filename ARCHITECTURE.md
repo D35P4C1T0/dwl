@@ -71,3 +71,16 @@ dispatch compares the caller's ID with the live focused mapping, checks
 input ownership and layout policy, then selects the neighbor synchronously.
 No requests retain client pointers. Bindings expose key names, modifier
 masks, modes and action names without arguments or spawn commands.
+
+M2b adds `v1 view OUTPUT_ID MASK` using the selected output and the same
+changeview function as keybindings. Reject zero and unknown mask bits
+before tag normalization so that a malformed request cannot select the
+previous view. Recheck the target and input ownership at dispatch.
+
+For `v1 subscribe` the ready packet replaces the one-shot reply. The
+server removes the request timer and retains the fd watcher for hangups
+and unexpected input. On status, metadata, output or transaction changes,
+schedule one idle callback if subscribers exist. If geometry is pending,
+transaction application schedules the next attempt. Events are refresh
+hints and may repeat or combine. Requery on ready and state. A later
+change can start another transaction before a query reaches the server.

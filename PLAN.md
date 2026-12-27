@@ -66,9 +66,10 @@ Completed on local develop. See [M1 verification](TESTING.md#m1-focus-precedence
 - [x] Give managed mappings and outputs stable session IDs. Share typed directional focus and swap between bindings and IPC.
 - [ ] Extend typed dispatch to remaining actions, gestures, rules and the command palette. Separate model changes from rendering and emit events after committed changes.
 - [x] Add `dwlctl` and a versioned local Unix socket under `XDG_RUNTIME_DIR`. Start with JSON queries for clients, outputs, tags, bindings, and capabilities. Preserve stdout status for existing bars.
-- [ ] Add more actions, subscriptions, and atomic batches.
+- [x] Add targeted tag selection and live state notifications.
+- [ ] Add more actions and atomic batches.
 - [x] Restrict socket access to its owner, validate peer credentials and payloads, bound requests and disconnect idle peers. Reject stale IDs and unsafe commands while locked. Avoid arbitrary shell evaluation over IPC.
-- [ ] Bound subscription queues and disconnect stalled subscribers.
+- [x] Bound subscription queues and disconnect stalled subscribers.
 - [ ] Load TOML from `$XDG_CONFIG_HOME/dwl/config.toml` with the standard home fallback. Select a maintained parser after checking licensing and diagnostics. Keep compiled defaults. Add `dwlctl config check`, explicit reload, then file watching.
 - [ ] Parse and validate a complete candidate before applying it. Report file, line, field, conflicting binding, and suggested correction. Roll back failed changes. Never rerun startup commands implicitly.
 - [ ] Expand rules to match app ID, title, role, output, and XWayland class. Separate initial placement from dynamic styling. Explain matching rules and precedence through `dwlctl inspect`. Add per-device input and keyboard profiles.

@@ -200,11 +200,8 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         still = unchanged["tags"][0]
         assert still["current"] == 2 and still["previous"] == 1, still
 
-        # Drain any coalesced extra state invalidations before testing extra client input.
-        while select.select([sub], [], [], 0.0)[0]:
-            extra = recv_packet(sub, timeout=0.5)
-            assert extra, "subscription closed unexpectedly before extra input"
-            assert json.loads(extra.decode("utf-8")) == STATE_EVENT, extra
+        # No-ops and rejected actions must not notify subscribers.
+        assert_idle(sub, 0.1)
 
         # Sending any client data after subscribe must close the subscription stream.
         sub.send(b"v1 tags")

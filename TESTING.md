@@ -187,3 +187,18 @@ replacement file during shutdown, and clean exit with 16 idle peers.
 
 After B2r, all four clean lanes passed again at ac9ceb3, including the
 new regression for a focused parent with a visible transient child.
+
+## M2b live updates
+
+Run `make check-ipc check-focus` with shipped defaults. The real server
+tests now cover a stream surviving the initial request deadline, tag
+selection and history, changed and unchanged responses, invalid masks,
+stale IDs, extra packets, lock disconnection and refusal on lock. The
+backpressure test fills all eight subscription slots, verifies busy
+responses and one-shot availability, and makes 100 view changes with
+no readers. The fake server checks stdout flushing and delayed packets.
+
+All four clean lanes passed at 8f86b41. The independent watch test passed
+against the integrated compositor. A separate two-output headless run
+rejected a valid ID for the unselected output, then selected mask 3 only
+on the selected output. The other stayed on mask 1.

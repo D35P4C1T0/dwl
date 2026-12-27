@@ -188,7 +188,7 @@ See [config.def.h](config.def.h) for examples.
 ## Controlling a running session
 
 On Linux, build with `make` and run `dwlctl` inside the new dwl session.
-Each command prints one JSON reply. Errors return a nonzero exit status.
+One-shot commands print one JSON reply. Errors return a nonzero exit status.
 The original stdout bar feed still works.
 
 ```sh
@@ -208,9 +208,26 @@ this compositor session. A successful command with `"changed":false`
 can mean there is no neighbor. Wait for `"pending":false` before
 comparing geometry, which reflects the last applied transaction.
 
+To switch tags, find the selected output ID in `dwlctl outputs`. For
+output `"1"`, `dwlctl view 1 2` selects tag 2 and `dwlctl view 1 3`
+shows tags 1 and 2 together. The second number is a decimal bitmask.
+The compositor rejects zero, out-of-range bits and inactive output IDs.
+
+Run `dwlctl subscribe` to watch for changes. It prints a JSON line with
+event `ready`, then one with event `state` when you should refresh your
+queries. Changes can be combined. For example, this prints the initial
+tag selection and updates it when the session changes.
+
+```sh
+dwlctl subscribe | while read -r event; do dwlctl tags; done
+```
+
+Locking the session disconnects subscribers. Restart the command after
+unlocking. Slow readers can also lose their connection.
+
 The socket at `$XDG_RUNTIME_DIR/dwl-$WAYLAND_DISPLAY.sock` is available
 to **all processes running as your user**. They can read window titles
-and perform the two actions. Only capabilities are available while locked.
+and change focus, swap tiles and select tags. Only capabilities are available while locked.
 If the runtime directory is not private or the socket cannot be created,
 dwl logs a warning and continues without IPC.
 

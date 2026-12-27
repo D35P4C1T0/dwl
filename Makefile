@@ -27,6 +27,7 @@ dwlctl: src/ipc/dwlctl.c src/ipc/protocol.h src/layouts/direction.h
 check-ipc: dwl dwlctl
 	python3 tests/ipc/test_ctl.py ./dwlctl
 	python3 tests/ipc/check.py ./dwl ./dwlctl
+	python3 tests/ipc/watch.py ./dwl ./dwlctl
 check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	for test in parse json; do \
