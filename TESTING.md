@@ -184,3 +184,6 @@ passed separately, as did a temporary DESTDIR install and uninstall.
 Additional manual checks in private headless sessions verified stale socket
 recovery, refusal to replace regular files and symlinks, preservation of a
 replacement file during shutdown, and clean exit with 16 idle peers.
+
+After B2r, all four clean lanes passed again at ac9ceb3, including the
+new regression for a focused parent with a visible transient child.
