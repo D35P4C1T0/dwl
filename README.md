@@ -185,6 +185,35 @@ Set `INNER_GAP`, `OUTER_GAP`,
 `1.0f` (opaque). The default is `0.15f`. Fullscreen clients stay undimmed.
 See [config.def.h](config.def.h) for examples.
 
+## Controlling a running session
+
+On Linux, build with `make` and run `dwlctl` inside the new dwl session.
+Each command prints one JSON reply. Errors return a nonzero exit status.
+The original stdout bar feed still works.
+
+```sh
+dwlctl capabilities
+dwlctl outputs
+dwlctl tags
+dwlctl bindings
+dwlctl clients
+```
+
+Find the client with `"focused":true` in the last reply. If its ID is
+`"42"`, use `dwlctl swap 42 right` to exchange tiles or
+`dwlctl focus 42 left` to move focus. Directions are left, right, up
+and down. The ID identifies the starting window. Refresh it after focus
+changes or the window closes. IDs are decimal strings valid only for
+this compositor session. A successful command with `"changed":false`
+can mean there is no neighbor. Wait for `"pending":false` before
+comparing geometry, which reflects the last applied transaction.
+
+The socket at `$XDG_RUNTIME_DIR/dwl-$WAYLAND_DISPLAY.sock` is available
+to **all processes running as your user**. They can read window titles
+and perform the two actions. Only capabilities are available while locked.
+If the runtime directory is not private or the socket cannot be created,
+dwl logs a warning and continues without IPC.
+
 ## Configuration
 
 All configuration is done by editing `config.h` and recompiling, in the same

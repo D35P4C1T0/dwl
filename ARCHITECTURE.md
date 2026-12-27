@@ -54,3 +54,20 @@ After C0, move only the master width calculation from `tile` into a pure `int ma
 One monotonically increasing uint64_t sequence identifies outputs and managed client mappings within the process. Zero is invalid. A remap or reconnect receives a fresh ID. Disabling an existing output retains its identity. Never persist these IDs across compositor restarts. Keep Client's leading type, monitor and scene fields aligned with LayerSurface. Use debug logs for lifecycle diagnostics and leave stdout bar records unchanged.
 
 For future external actions, resolve explicit target IDs on the event loop against the live clients and mons lists immediately before mutation. Reject zero, unknown, wrong-kind, unmapped, disabled or stale targets. Never redirect a stale action to the newly focused client. Check session lock, exclusive layer and fullscreen policy at execution, including repeat and delayed actions. Validate argument type, finite numeric ranges, mask and layout bounds before mutation. Previous view is an explicit action, never an invalid mask coerced to zero. Return changed, unchanged or an error. Rejected actions produce no history, side effects or success events. Emit accepted state changes after transaction application. Keep external commands separate from trusted local spawn bindings.
+
+## M2 control interface
+
+The Wayland event loop owns the listener, peer descriptors and deadlines.
+Each packet contains ASCII tokens separated by one space, for example
+`v1 clients` or `v1 swap 42 right`, without a newline or NUL. The server
+parses the complete packet before calling the compositor adapter. It replies
+with one UTF-8 JSON object beginning with `{"ok":true,` or `{"ok":false,`.
+The CLI checks this prefix and adds a newline. See D12 for bounds.
+
+Client and output IDs are strings. Client and tag records refer to an output
+by its ID. Query results mix live model state with applied client geometry.
+The pending flag covers scheduled and waiting transactions. Directional
+dispatch compares the caller's ID with the live focused mapping, checks
+input ownership and layout policy, then selects the neighbor synchronously.
+No requests retain client pointers. Bindings expose key names, modifier
+masks, modes and action names without arguments or spawn commands.
