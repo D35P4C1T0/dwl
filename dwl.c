@@ -210,6 +210,14 @@ typedef struct {
 	void (*arrange)(Monitor *);
 } Layout;
 
+typedef struct {
+	const Layout *lt[2];
+	unsigned int sellt;
+	float mfact;
+	int nmaster;
+	uint64_t focus_id;
+} TagProfile;
+
 struct Monitor {
 	uint64_t id;
 	struct wl_list link;
@@ -228,12 +236,9 @@ struct Monitor {
 	struct wlr_box m; /* monitor area, layout-relative */
 	struct wlr_box w; /* window area, layout-relative */
 	struct wl_list layers[4]; /* LayerSurface.link */
-	const Layout *lt[2];
-	unsigned int sellt;
 	DwlTagViews views;
-	float mfact;
+	TagProfile profiles[DWL_TAGS_MAX + 1]; /* last slot is the all-tags view */
 	int gamma_lut_changed;
-	int nmaster;
 	char ltsymbol[16];
 	int asleep;
 };
@@ -537,6 +542,19 @@ static struct wlr_xwayland *xwayland;
 #include "ime.h"
 
 /* function implementations */
+static TagProfile *
+profile(Monitor *m)
+{
+	return &m->profiles[m->views.cur.all ? DWL_TAGS_MAX : m->views.cur.primary];
+}
+
+static const Layout *
+layout(Monitor *m)
+{
+	TagProfile *p = profile(m);
+	return p->lt[p->sellt];
+}
+
 static uint64_t
 nextid(void)
 {
@@ -587,7 +605,7 @@ applygeom(Client *c)
 	 * to avoid "real" floating clients be always on top */
 	wlr_scene_node_reparent(&c->scene->node, layers[c->isfullscreen
 			|| (p && p->isfullscreen) ? LyrFS
-			: c->isfloating && c->mon->lt[c->mon->sellt]->arrange ? LyrFloat
+			: c->isfloating && layout(c->mon)->arrange ? LyrFloat
 			: LyrTile]);
 
 	c->current = c->geom;
@@ -658,10 +676,10 @@ arrange(Monitor *m)
 					|| wl_list_empty(&c->image_capture_source->resources)));
 	}
 
-	strncpy(m->ltsymbol, m->lt[m->sellt]->symbol, LENGTH(m->ltsymbol));
+	strncpy(m->ltsymbol, layout(m)->symbol, LENGTH(m->ltsymbol));
 
-	if (m->lt[m->sellt]->arrange)
-		m->lt[m->sellt]->arrange(m);
+	if (layout(m)->arrange)
+		layout(m)->arrange(m);
 
 	transactionschedule();
 }
@@ -1352,11 +1370,13 @@ createmon(struct wl_listener *listener, void *data)
 		if (!r->name || strstr(wlr_output->name, r->name)) {
 			m->m.x = r->x;
 			m->m.y = r->y;
-			m->mfact = r->mfact;
-			m->nmaster = r->nmaster;
-			m->lt[0] = r->lt;
-			m->lt[1] = &layouts[LENGTH(layouts) > 1 && r->lt != &layouts[1]];
-			strncpy(m->ltsymbol, m->lt[m->sellt]->symbol, LENGTH(m->ltsymbol));
+			for (i = 0; i < LENGTH(m->profiles); i++)
+				m->profiles[i] = (TagProfile){
+					.mfact = r->mfact,
+					.nmaster = r->nmaster,
+					.lt = { r->lt, &layouts[LENGTH(layouts) > 1 && r->lt != &layouts[1]] },
+				};
+			strncpy(m->ltsymbol, layout(m)->symbol, LENGTH(m->ltsymbol));
 			wlr_output_state_set_scale(&state, r->scale);
 			wlr_output_state_set_transform(&state, r->rr);
 			break;
@@ -1954,7 +1974,8 @@ incnmaster(const Arg *arg)
 {
 	if (!arg || !selmon)
 		return;
-	selmon->nmaster = MAX(selmon->nmaster + arg->i, 0);
+	profile(selmon)->nmaster = (int)MIN(INT_MAX,
+			MAX((int64_t)profile(selmon)->nmaster + arg->i, 0));
 	arrange(selmon);
 }
 
@@ -2427,7 +2448,7 @@ moveresize(const Arg *arg)
 		return;
 
 	/* Float the window and tell motionnotify to grab it */
-	if (grabc->mon->lt[grabc->mon->sellt]->arrange)
+	if (layout(grabc->mon)->arrange)
 		setfloating(grabc, 1);
 	switch (arg->ui) {
 	case CurMove:
@@ -2739,7 +2760,7 @@ requestmove(struct wl_listener *listener, void *data)
 	struct wlr_surface *focus = seat->pointer_state.focused_surface;
 
 	if (locked || cursor_mode != CurPressed || !c->mon || c->isfullscreen
-			|| (!c->isfloating && c->mon->lt[c->mon->sellt]->arrange)
+			|| (!c->isfloating && layout(c->mon)->arrange)
 			|| !focus || wlr_surface_get_root_surface(focus) != client_surface(c)
 			|| !wlr_seat_validate_pointer_grab_serial(event->seat->seat, focus, event->serial))
 		return;
@@ -2886,7 +2907,7 @@ setfloating(Client *c, int floating)
 	if (!c->mon || !client_surface(c)->mapped)
 		return;
 	/* If in floating layout do not change the client's layer */
-	if (c->mon->lt[c->mon->sellt]->arrange)
+	if (layout(c->mon)->arrange)
 		arrange(c->mon);
 	printstatus();
 }
@@ -2921,11 +2942,11 @@ setlayout(const Arg *arg)
 {
 	if (!selmon)
 		return;
-	if (!arg || !arg->v || arg->v != selmon->lt[selmon->sellt])
-		selmon->sellt ^= 1;
+	if (!arg || !arg->v || arg->v != layout(selmon))
+		profile(selmon)->sellt ^= 1;
 	if (arg && arg->v)
-		selmon->lt[selmon->sellt] = (Layout *)arg->v;
-	strncpy(selmon->ltsymbol, selmon->lt[selmon->sellt]->symbol, LENGTH(selmon->ltsymbol));
+		profile(selmon)->lt[profile(selmon)->sellt] = arg->v;
+	strncpy(selmon->ltsymbol, layout(selmon)->symbol, LENGTH(selmon->ltsymbol));
 	arrange(selmon);
 	printstatus();
 }
@@ -2936,12 +2957,12 @@ setmfact(const Arg *arg)
 {
 	float f;
 
-	if (!arg || !selmon || !selmon->lt[selmon->sellt]->arrange)
+	if (!arg || !selmon || !layout(selmon)->arrange)
 		return;
-	f = arg->f < 1.0f ? arg->f + selmon->mfact : arg->f - 1.0f;
-	if (f < 0.1 || f > 0.9)
+	f = arg->f < 1.0f ? arg->f + profile(selmon)->mfact : arg->f - 1.0f;
+	if (!isfinite(f) || f < 0.1 || f > 0.9)
 		return;
-	selmon->mfact = f;
+	profile(selmon)->mfact = f;
 	arrange(selmon);
 }
 
@@ -3389,14 +3410,14 @@ tile(Monitor *m)
 	if (n == 0)
 		return;
 
-	mw = master_width(m->w.width, n, m->nmaster, m->mfact);
+	mw = master_width(m->w.width, n, profile(m)->nmaster, profile(m)->mfact);
 	i = my = ty = 0;
 	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
-		if (i < m->nmaster) {
+		if (i < profile(m)->nmaster) {
 			resize(c, (struct wlr_box){.x = m->w.x, .y = m->w.y + my, .width = mw,
-				.height = (m->w.height - my) / (MIN(n, m->nmaster) - i)}, 0);
+				.height = (m->w.height - my) / (MIN(n, profile(m)->nmaster) - i)}, 0);
 			my += c->geom.height;
 		} else {
 			resize(c, (struct wlr_box){.x = m->w.x + mw, .y = m->w.y + ty,
@@ -3438,14 +3459,47 @@ toggletag(const Arg *arg)
 	printstatus();
 }
 
+static void
+changeview(uint32_t mask, int toggle)
+{
+	Monitor *m = selmon;
+	TagProfile *old;
+	Client *c, *target;
+	DwlTagViewResult result;
+
+	if (!m || locked)
+		return;
+	old = profile(m);
+	if (toggle)
+		result = dwl_tag_views_toggle(&m->views, mask);
+	else
+		result = mask ? dwl_tag_views_select(&m->views, mask)
+				: dwl_tag_views_previous(&m->views);
+	if (result != DWL_TAG_VIEW_CHANGED)
+		return;
+
+	if (focused_client && focused_client->mon == m)
+		old->focus_id = focused_client->id;
+	target = focustop(m);
+	/* Resolve a remembered mapping only if it's still eligible. Keep
+	 * fullscreen clients and transient dialogs above their parents. */
+	if (old != profile(m) && target && !target->isfullscreen && !client_get_parent(target)) {
+		wl_list_for_each(c, &fstack, flink) {
+			if (VISIBLEON(c, m) && c->id == profile(m)->focus_id) {
+				target = c;
+				break;
+			}
+		}
+	}
+	focusclient(target, NULL, 1);
+	arrange(m);
+	printstatus();
+}
+
 void
 toggleview(const Arg *arg)
 {
-	if (!selmon || dwl_tag_views_toggle(&selmon->views, arg->ui) != DWL_TAG_VIEW_CHANGED)
-		return;
-	focusclient(focustop(selmon), NULL, 1);
-	arrange(selmon);
-	printstatus();
+	changeview(arg->ui, 1);
 }
 
 void
@@ -3694,7 +3748,7 @@ updatemons(struct wl_listener *listener, void *data)
 				continue;
 			if (c->isfullscreen)
 				resize(c, m->m, 0);
-			else if ((c->isfloating || !m->lt[m->sellt]->arrange) && !wlr_box_empty(&old)
+			else if ((c->isfloating || !layout(m)->arrange) && !wlr_box_empty(&old)
 					&& (m->m.x != old.x || m->m.y != old.y))
 				resize(c, (struct wlr_box){.x = c->geom.x + m->m.x - old.x,
 						.y = c->geom.y + m->m.y - old.y,
@@ -3772,17 +3826,7 @@ urgent(struct wl_listener *listener, void *data)
 void
 view(const Arg *arg)
 {
-	DwlTagViewResult result;
-
-	if (!selmon)
-		return;
-	result = arg->ui ? dwl_tag_views_select(&selmon->views, arg->ui)
-			: dwl_tag_views_previous(&selmon->views);
-	if (result != DWL_TAG_VIEW_CHANGED)
-		return;
-	focusclient(focustop(selmon), NULL, 1);
-	arrange(selmon);
-	printstatus();
+	changeview(arg->ui, 0);
 }
 
 void
@@ -3853,7 +3897,7 @@ zoom(const Arg *arg)
 {
 	Client *c, *sel = focustop(selmon);
 
-	if (!sel || !selmon || !selmon->lt[selmon->sellt]->arrange || sel->isfloating)
+	if (!sel || !selmon || !layout(selmon)->arrange || sel->isfloating)
 		return;
 
 	/* Search for the first tiled window that is not sel, marking sel as
@@ -3940,7 +3984,7 @@ configurex11(struct wl_listener *listener, void *data)
 	if (c->isfullscreen) {
 		/* It keeps the whole monitor, and is told so */
 		resize(c, c->mon->m, 0);
-	} else if ((c->isfloating && c != grabc) || !c->mon->lt[c->mon->sellt]->arrange) {
+	} else if ((c->isfloating && c != grabc) || !layout(c->mon)->arrange) {
 		resize(c, (struct wlr_box){.x = event->x - c->bw,
 				.y = event->y - c->bw, .width = event->width + c->bw * 2,
 				.height = event->height + c->bw * 2}, 0);
