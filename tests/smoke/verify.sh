@@ -97,7 +97,9 @@ pid_b=$!
 OWNED_PIDS+=("$pid_b")
 
 wait "$pid_a"
+unset "OWNED_PIDS[0]"
 wait "$pid_b"
+unset "OWNED_PIDS[1]"
 assert_empty_dir "$t2_tmp" "two simultaneous runs"
 app_a=$(grep -o 'app_id=[^)]*' "$VERIFY_ROOT/t2a.out")
 app_b=$(grep -o 'app_id=[^)]*' "$VERIFY_ROOT/t2b.out")
@@ -258,6 +260,7 @@ run_interrupt_case() {
 	set +e
 	wait "$hpid"
 	local rc=$?
+	OWNED_PIDS=()
 	set -e
 
 	if [ "$rc" -ne "$expected_rc" ]; then

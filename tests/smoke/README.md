@@ -76,23 +76,10 @@ Run `headless.sh` options:
 --quiet                  Suppress informational progress messages
 ```
 
-## Proposed `make check` recipe
+## Make targets
 
-Per C0 write-scope rules, the root `Makefile` is lead-owned and untouched by this card. Below is the proposed minimal addition for L0 integration:
+Run `make check` for one lifecycle or `make check-smoke-verify` for the six-case harness verification.
 
-```makefile
-SMOKE_FLAGS =
-
-check: dwl
-	./tests/smoke/headless.sh $(SMOKE_FLAGS) ./dwl
-
-check-smoke-verify: dwl
-	./tests/smoke/verify.sh ./dwl
-
-.PHONY: check check-smoke-verify
-```
-
-Notes for integration:
 - `check` depends on `dwl` and passes `./dwl` explicitly; it leaves no build artifacts, sockets, or logs inside the repository tree.
 - Callers can pass `make check SMOKE_FLAGS="--timing --dwl-debug"` or test an XWayland-enabled build after rebuilding `dwl` with `XWAYLAND=-DXWAYLAND XLIBS='xcb xcb-icccm'`.
 - If `make check` is later run under ASan/UBSan (`CFLAGS="-fsanitize=address,undefined"`), `headless.sh` forwards `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `LSAN_OPTIONS`, and `LD_LIBRARY_PATH` when set.
