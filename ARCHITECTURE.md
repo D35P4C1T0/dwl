@@ -48,3 +48,9 @@ First establish the smoke test. Next extract a pure helper with no global wlroot
 ### First extraction candidate
 
 After C0, move only the master width calculation from `tile` into a pure `int master_width(int width, int count, int nmaster, float mfact)` helper. For a nonempty layout preserve full width when count is at most nmaster, zero for no master and otherwise the existing float multiplication and roundf. Test odd widths, half pixels, and zero, equal and excess master counts. Leave filtering and resize calls in place. The next row depends on the height actually accepted by resize after size constraints. Precomputing every row would change behavior.
+
+## L1 action and identity contract
+
+One monotonically increasing uint64_t sequence identifies outputs and managed client mappings within the process. Zero is invalid. A remap or reconnect receives a fresh ID. Disabling an existing output retains its identity. Never persist these IDs across compositor restarts. Keep Client's leading type, monitor and scene fields aligned with LayerSurface. Use debug logs for lifecycle diagnostics and leave stdout bar records unchanged.
+
+For future external actions, resolve explicit target IDs on the event loop against the live clients and mons lists immediately before mutation. Reject zero, unknown, wrong-kind, unmapped, disabled or stale targets. Never redirect a stale action to the newly focused client. Check session lock, exclusive layer and fullscreen policy at execution, including repeat and delayed actions. Validate argument type, finite numeric ranges, mask and layout bounds before mutation. Previous view is an explicit action, never an invalid mask coerced to zero. Return changed, unchanged or an error. Rejected actions produce no history, side effects or success events. Emit accepted state changes after transaction application. Keep external commands separate from trusted local spawn bindings.

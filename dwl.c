@@ -3,6 +3,7 @@
  */
 #include <errno.h>
 #include <getopt.h>
+#include <inttypes.h>
 #include <libinput.h>
 #include <limits.h>
 #include <linux/input-event-codes.h>
@@ -121,6 +122,7 @@ typedef struct {
 
 	Monitor *mon;
 	struct wlr_scene_tree *scene;
+	uint64_t id; /* valid only while mapped and managed */
 	struct wlr_scene_rect *border[4]; /* top, bottom, left, right */
 	struct wlr_scene_tree *scene_surface;
 	struct wl_list link;
@@ -207,6 +209,7 @@ typedef struct {
 } Layout;
 
 struct Monitor {
+	uint64_t id;
 	struct wl_list link;
 	struct wlr_output *wlr_output;
 	struct wlr_scene_output *scene_output;
@@ -530,6 +533,16 @@ static struct wlr_xwayland *xwayland;
 #include "ime.h"
 
 /* function implementations */
+static uint64_t
+nextid(void)
+{
+	static uint64_t last;
+
+	if (last == UINT64_MAX)
+		die("dwl: session ID space exhausted");
+	return ++last;
+}
+
 void
 applybounds(Client *c, struct wlr_box *bbox)
 {
@@ -925,6 +938,7 @@ cleanupmon(struct wl_listener *listener, void *data)
 	}
 
 	wl_list_remove(&m->destroy.link);
+	wlr_log(WLR_DEBUG, "output %"PRIu64" removed", m->id);
 	wl_list_remove(&m->frame.link);
 	wl_list_remove(&m->link);
 	wl_list_remove(&m->request_state.link);
@@ -1274,6 +1288,8 @@ createmon(struct wl_listener *listener, void *data)
 
 	m = wlr_output->data = ecalloc(1, sizeof(*m));
 	m->wlr_output = wlr_output;
+	m->id = nextid();
+	wlr_log(WLR_DEBUG, "output %"PRIu64" added (%s)", m->id, wlr_output->name);
 
 	for (i = 0; i < LENGTH(m->layers); i++)
 		wl_list_init(&m->layers[i]);
@@ -2129,7 +2145,9 @@ mapnotify(struct wl_listener *listener, void *data)
 		c->isfullscreen = client_wants_fullscreen(c);
 	}
 
-	/* Insert this client into client lists. */
+	/* Insert this client into client lists. A remap begins a new lifetime. */
+	c->id = nextid();
+	wlr_log(WLR_DEBUG, "client %"PRIu64" mapped", c->id);
 	wl_list_insert(&clients, &c->link);
 	wl_list_insert(&fstack, &c->flink);
 
@@ -3504,6 +3522,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 		focused_client = NULL;
 
 	if (!client_is_unmanaged(c)) {
+		wlr_log(WLR_DEBUG, "client %"PRIu64" unmapped", c->id);
+		c->id = 0;
 		/* Keep showing the client until the transaction rearranging the
 		 * remaining ones is applied, to not show a gap */
 		if ((ghost = snapshot(&c->scene->node, c->scene->node.parent, NULL))) {
