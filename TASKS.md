@@ -128,3 +128,12 @@ B1d 4fad721 as 22ea674 and C1d 9bf90f0 as c5b4a47. L1d added smart borders
 in 445fa57, pointer integration in e135a63 and disconnect cancellation in
 ecf0338. All workers are available. M1 still needs its two-output exit
 scenario, keyboard resize mode, remaining window actions and precedence tests.
+
+## M1 window actions and output isolation
+
+Start from this card commit in existing dedicated branches task/A1e, task/B1e and task/C1e. No shared wiring. Lead adds keys z,v,b,r,left,right,up,down,esc,period,comma in tests/input/vkb-send.c after assignment. For local builds generate a private temporary copy of that C file with required keys injected after key_table[] = { if missing. Never edit shared files.
+
+- **L1e (active)** Lead owns keyboard resize mode, minimize/restore, sticky and maximize, bindings, integration, tests and docs.
+- **A1e (active)** Only src/layouts/resize.[ch] and tests/resize/test_resize.c. Pure C value state for keyboard resize: struct resize_state { float ratio; int weight; }; function struct resize_state resize_step(struct resize_state current, int horizontal, int vertical, int fine); horizontal and vertical signs only, positive increases ratio by .05f (.01f fine) or weight by 25 (5 fine), saturate ratio .1f.. .9f and weight as weights.h via existing helpers. Handle nonfinite float safely. Strict tests. Caller handles key mapping and rollback.
+- **B1e (active)** Only tests/windows/. Implement concise standalone private headless integration test taking explicit dwl binary, reuse tests/input/vkb-send.c and Foot. Alt+z minimizes focused window, Alt+Shift+z restores latest on current view, Alt+v toggles sticky across tag switches on this output (retains original tags), Alt+b toggles maximize (floating 1, fullscreen 0 while maximized, restore tiling). Verify via status with two clients, focus restoration, hidden client close if feasible. Baseline lacks bindings so expect failure at new behavior. No PIL or host input.
+- **C1e (active)** Only tests/outputs/. Implement repeatable private headless M1 exit test, two outputs, 31 tags, focus after hidden client exits, independent layouts and view history per PLAN.md. Build temporary copy of current sources with modified config.def.h TAGCOUNT 31 and TAGKEYS for tag index 30 on key 9, use existing vkb-send.c with period/comma as described above. No changes to user's config. Keep concise and run against your base.
