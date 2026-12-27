@@ -505,7 +505,7 @@ static struct {
 	uint32_t button;
 	double start;
 	float ratio;
-	int left;
+	int left, released;
 } tiledrag;
 static int grabcx, grabcy; /* client-relative */
 
@@ -968,6 +968,7 @@ begintiledrag(Client *c, struct wlr_pointer_button_event *event)
 	tiledrag.pointer = event->pointer;
 	LISTEN(&event->pointer->base.events.destroy, &tiledrag.destroy, tiledragdestroy);
 	tiledrag.button = button;
+	tiledrag.released = 0;
 	tiledrag.start = cursor->x;
 	tiledrag.ratio = profile(selmon)->mfact;
 	tiledrag.left = cursor->x < selmon->w.x + selmon->w.width / 2.0;
@@ -991,15 +992,8 @@ buttonpress(struct wl_listener *listener, void *data)
 
 	if (cursor_mode == CurTile) {
 		if (event->pointer == tiledrag.pointer && event->button == tiledrag.button
-				&& event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
-			Client *target = event->button == BTN_LEFT ? droptarget() : NULL;
-
-			canceltiledrag();
-			if (target)
-				swaptiles(target);
-			wlr_seat_pointer_clear_focus(seat);
-			motionnotify(0, NULL, 0, 0, 0, 0);
-		}
+				&& event->state == WL_POINTER_BUTTON_STATE_RELEASED)
+			tiledrag.released = 1;
 		return;
 	}
 
@@ -1774,6 +1768,17 @@ cursorframe(struct wl_listener *listener, void *data)
 	 * multiple events together. For instance, two axis events may happen at the
 	 * same time, in which case a frame event won't be sent in between. */
 	/* Notify the client with pointer focus of the frame event. */
+	/* wlr_pointer_finish synthesizes releases without a frame. Let the
+	 * device destroy listener cancel that drag before committing a swap. */
+	if (cursor_mode == CurTile && tiledrag.released) {
+		Client *target = tiledrag.button == BTN_LEFT ? droptarget() : NULL;
+
+		canceltiledrag();
+		if (target)
+			swaptiles(target);
+		wlr_seat_pointer_clear_focus(seat);
+		motionnotify(0, NULL, 0, 0, 0, 0);
+	}
 	wlr_seat_pointer_notify_frame(seat);
 }
 

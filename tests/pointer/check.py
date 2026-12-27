@@ -51,17 +51,24 @@ def exercise():
     sp.run([*base, "right", "--to", "400,200"], env=env, check=True, timeout=5)
     wait_for(lambda: sample().count(initial[300]) == initial.count(initial[300]) + 100)
     wider = sample()
-    held = sp.Popen([*base, "left", "--to", "1100,200", "--wait-release"],
-                    stdin=sp.PIPE, stdout=sp.PIPE, env=env)
-    children.append(held)
-    if held.stdout.readline() != b"VPTR_HELD\n":
-        raise RuntimeError("pointer did not reach target")
-    wait_for(lambda: sample()[1100][2] > wider[1100][2] + 30)
+    for disconnect in (True, False):
+        held = sp.Popen([*base, "left", "--to", "1100,200", "--wait-release"],
+                        stdin=sp.PIPE, stdout=sp.PIPE, env=env)
+        children.append(held)
+        if held.stdout.readline() != b"VPTR_HELD\n":
+            raise RuntimeError("pointer did not reach target")
+        wait_for(lambda: sample()[1100][2] > wider[1100][2] + 30)
+        if disconnect:
+            held.terminate()
+            held.wait(timeout=3)
+            wait_for(lambda: sample() == wider)
     held.communicate(b"\n", timeout=5)
     if held.returncode:
         raise RuntimeError("drop failed")
     wait_for(lambda: sample()[8] != initial[8] and sample()[1271] == initial[8])
-    print("PASS smart borders, split width, visible preview and tile swap")
+    if status.read_text().rsplit("appid ", 1)[-1].splitlines()[0] != "second":
+        raise RuntimeError("drop moved focus off the dragged window")
+    print("PASS smart borders, split width, preview, pointer disconnect and tile swap")
 
 
 with tempfile.TemporaryDirectory(prefix="dwl-pointer-", dir="/tmp") as tmp:
