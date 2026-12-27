@@ -92,8 +92,9 @@
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
-#define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->scratch \
-                                ? (C)->scratch->visible : ((C)->tags & (M)->views.cur.mask) != 0))
+#define ONVIEW(C, M)            ((M) && (C)->mon == (M) && ((C)->scratch \
+                                ? (C)->scratch->visible : (C)->sticky || ((C)->tags & (M)->views.cur.mask) != 0))
+#define VISIBLEON(C, M)         (ONVIEW(C, M) && !(C)->minimized)
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 
@@ -142,6 +143,9 @@ typedef struct {
 	struct wlr_scene_tree *scene;
 	uint64_t id; /* valid only while mapped and managed */
 	Scratchpad *scratch;
+	uint64_t minimized; /* ordering token, zero while shown */
+	int sticky, maximized, wasfloating;
+	struct wlr_box unmax; /* relative to usable area */
 	struct render_dim dim;
 	struct wlr_scene_rect *border[4]; /* top, bottom, left, right */
 	struct wlr_scene_tree *scene_surface;
@@ -166,6 +170,7 @@ typedef struct {
 	struct wl_listener commit;
 	struct wl_listener map;
 	struct wl_listener maximize;
+	struct wl_listener minimize;
 	struct wl_listener move;
 	struct wl_listener unmap;
 	struct wl_listener destroy;
@@ -377,6 +382,11 @@ static int keyrepeat(void *data);
 static void killclient(const Arg *arg);
 static void locksession(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
+static void minimize(const Arg *arg);
+static void minimizenotify(struct wl_listener *listener, void *data);
+static void setmaximized(Client *c, int enabled);
+static void togglemaximized(const Arg *arg);
+static void togglesticky(const Arg *arg);
 static void maximizenotify(struct wl_listener *listener, void *data);
 static void monocle(Monitor *m);
 static void motionabsolute(struct wl_listener *listener, void *data);
@@ -609,6 +619,10 @@ static Scratchpad scratchpads[] = { SCRATCHPADS };
 /* Explicit bindings in keys[] take precedence. */
 static const Layout centered = { "|M|", centeredmaster };
 static const Key layoutkeys[] = {
+	{ MODKEY, XKB_KEY_z, minimize, {0} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_z, minimize, {.i = 1} },
+	{ MODKEY, XKB_KEY_v, togglesticky, {0} },
+	{ MODKEY, XKB_KEY_b, togglemaximized, {0} },
 	{ MODKEY, XKB_KEY_u, setlayout, {.v = &centered} },
 	{ MODKEY, XKB_KEY_minus, setweight, {.i = -LAYOUT_WEIGHT_STEP} },
 	{ MODKEY, XKB_KEY_equal, setweight, {.i = LAYOUT_WEIGHT_STEP} },
@@ -780,6 +794,8 @@ arrange(Monitor *m)
 		return;
 
 	wl_list_for_each(c, &clients, link) {
+		if (VISIBLEON(c, m) && c->maximized && !c->isfullscreen)
+			resize(c, m->w, 0);
 		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
 			tiled++;
 		if (c->mon == m)
@@ -1381,7 +1397,9 @@ commitnotify(struct wl_listener *listener, void *data)
 		setmon(c, NULL, 0); /* Make sure to reapply rules in mapnotify() */
 
 		wlr_xdg_toplevel_set_wm_capabilities(c->surface.xdg->toplevel,
-				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
+				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
+				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
+				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
 		if (c->decoration)
 			requestdecorationmode(&c->set_decoration_mode, c->decoration);
 		wlr_xdg_toplevel_set_size(c->surface.xdg->toplevel, 0, 0);
@@ -1674,6 +1692,7 @@ createnotify(struct wl_listener *listener, void *data)
 	LISTEN(&toplevel->base->surface->events.unmap, &c->unmap, unmapnotify);
 	LISTEN(&toplevel->events.destroy, &c->destroy, destroynotify);
 	LISTEN(&toplevel->events.request_fullscreen, &c->fullscreen, fullscreennotify);
+	LISTEN(&toplevel->events.request_minimize, &c->minimize, minimizenotify);
 	LISTEN(&toplevel->events.request_maximize, &c->maximize, maximizenotify);
 	LISTEN(&toplevel->events.request_move, &c->move, requestmove);
 	LISTEN(&toplevel->events.set_title, &c->set_title, updatetitle);
@@ -1944,6 +1963,7 @@ destroynotify(struct wl_listener *listener, void *data)
 		wl_list_remove(&c->commit.link);
 		wl_list_remove(&c->map.link);
 		wl_list_remove(&c->unmap.link);
+		wl_list_remove(&c->minimize.link);
 		wl_list_remove(&c->maximize.link);
 		wl_list_remove(&c->move.link);
 		if (c->decoration) {
@@ -2364,7 +2384,8 @@ keypress(struct wl_listener *listener, void *data)
 					consumed[event->keycode] = 1;
 				key->func(&key->arg);
 				handled = 1;
-				repeat = key->func != togglescratch;
+				repeat = key->func != togglescratch && key->func != minimize
+						&& key->func != togglesticky && key->func != togglemaximized;
 				break;
 			}
 		}
@@ -2596,6 +2617,8 @@ mapnotify(struct wl_listener *listener, void *data)
 		setmon(c, selmon, 0);
 	} else {
 		applyrules(c);
+		if (!client_is_x11(c) && c->surface.xdg->toplevel->requested.maximized)
+			setmaximized(c, 1);
 	}
 	printstatus();
 
@@ -2613,19 +2636,14 @@ unset_fullscreen:
 void
 maximizenotify(struct wl_listener *listener, void *data)
 {
-	/* This event is raised when a client would like to maximize itself,
-	 * typically because the user clicked on the maximize button on
-	 * client-side decorations. dwl doesn't support maximization, but
-	 * to conform to xdg-shell protocol we still must send a configure.
-	 * Since xdg-shell protocol v5 we should ignore request of unsupported
-	 * capabilities, just schedule a empty configure when the client uses <5
-	 * protocol version
-	 * wlr_xdg_surface_schedule_configure() is used to send an empty reply. */
 	Client *c = wl_container_of(listener, c, maximize);
-	if (c->surface.xdg->initialized
-			&& wl_resource_get_version(c->surface.xdg->toplevel->resource)
-					< XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION)
-		wlr_xdg_surface_schedule_configure(c->surface.xdg);
+
+	if (!c->surface.xdg->initialized)
+		return;
+	if (!locked && c->id && c != grabc)
+		setmaximized(c, c->surface.xdg->toplevel->requested.maximized);
+	/* Acknowledge even a redundant or refused request. */
+	wlr_xdg_surface_schedule_configure(c->surface.xdg);
 }
 
 void
@@ -2823,7 +2841,7 @@ moveresize(const Arg *arg)
 	if (cursor_mode != CurNormal && cursor_mode != CurPressed)
 		return;
 	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
-	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen || !grabc->mon) {
+	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen || grabc->maximized || !grabc->mon) {
 		grabc = NULL;
 		return;
 	}
@@ -3140,7 +3158,7 @@ requestmove(struct wl_listener *listener, void *data)
 	struct wlr_xdg_toplevel_move_event *event = data;
 	struct wlr_surface *focus = seat->pointer_state.focused_surface;
 
-	if (locked || cursor_mode != CurPressed || !c->mon || c->isfullscreen
+	if (locked || cursor_mode != CurPressed || !c->mon || c->isfullscreen || c->maximized
 			|| (!c->isfloating && layout(c->mon)->arrange)
 			|| !focus || wlr_surface_get_root_surface(focus) != client_surface(c)
 			|| !wlr_seat_validate_pointer_grab_serial(event->seat->seat, focus, event->serial))
@@ -3869,6 +3887,108 @@ geometrytarget(void)
 	return c;
 }
 
+static int
+windowaction(Client *c)
+{
+	Client *child;
+
+	if (!c || c->scratch || client_get_parent(c) || seat->drag
+			|| wlr_seat_keyboard_has_grab(seat))
+		return 0;
+	wl_list_for_each(child, &clients, link)
+		if (client_get_parent(child) == c && VISIBLEON(child, c->mon))
+			return 0;
+	return 1;
+}
+
+void
+minimize(const Arg *arg)
+{
+	Client *c, *target = geometrytarget();
+
+	if (!arg->i) {
+		if (!windowaction(target))
+			return;
+		target->minimized = nextid();
+		target = focustop(selmon);
+	} else {
+		if (!selmon || locked || grabc || seat->drag || wlr_seat_keyboard_has_grab(seat)
+				|| (seat->keyboard_state.focused_surface && !windowaction(target)))
+			return;
+		target = NULL;
+		wl_list_for_each(c, &clients, link)
+			if (c->minimized && ONVIEW(c, selmon)
+					&& (!target || c->minimized > target->minimized))
+				target = c;
+		if (!target)
+			return;
+		target->minimized = 0;
+	}
+	focusclient(target, NULL, 1);
+	arrange(selmon);
+	printstatus();
+}
+
+void
+minimizenotify(struct wl_listener *listener, void *data)
+{
+	Client *c = wl_container_of(listener, c, minimize);
+	if (c == focused_client)
+		minimize(&(Arg){0});
+}
+
+void
+togglesticky(const Arg *arg)
+{
+	Client *c = geometrytarget();
+
+	if (!windowaction(c))
+		return;
+	c->sticky ^= 1;
+	if (!VISIBLEON(c, selmon))
+		focusclient(focustop(selmon), NULL, 1);
+	arrange(selmon);
+	printstatus();
+}
+
+void
+setmaximized(Client *c, int enabled)
+{
+	Monitor *m = c->mon;
+
+	if (!m || c->maximized == enabled || c->isfullscreen || !windowaction(c))
+		return;
+	c->maximized = enabled;
+	if (enabled) {
+		c->wasfloating = c->isfloating;
+		c->unmax = c->geom;
+		c->unmax.x -= m->w.x;
+		c->unmax.y -= m->w.y;
+		c->isfloating = 1;
+	} else {
+		c->isfloating = c->wasfloating;
+		if (c->isfloating || !layout(m)->arrange) {
+			struct wlr_box box = c->unmax;
+			box.x += m->w.x;
+			box.y += m->w.y;
+			resize(c, box, 0);
+		}
+	}
+	if (!client_is_x11(c))
+		wlr_xdg_toplevel_set_maximized(c->surface.xdg->toplevel, enabled);
+	arrange(m);
+	printstatus();
+}
+
+void
+togglemaximized(const Arg *arg)
+{
+	Client *c = geometrytarget();
+
+	if (c)
+		setmaximized(c, !c->maximized);
+}
+
 void
 setweight(const Arg *arg)
 {
@@ -3890,7 +4010,7 @@ floatkey(const Arg *arg)
 	struct wlr_box min = {0}, max = {0};
 	int ok, bw;
 
-	if (!c || (!c->isfloating && layout(selmon)->arrange))
+	if (!c || c->maximized || (!c->isfloating && layout(selmon)->arrange))
 		return;
 	cur = floatbox(c->geom);
 	area = floatbox(selmon->w);
@@ -3923,7 +4043,7 @@ togglefloating(const Arg *arg)
 {
 	Client *sel = focustop(selmon);
 	/* return if fullscreen */
-	if (sel && !sel->scratch && !sel->isfullscreen)
+	if (sel && !sel->scratch && !sel->isfullscreen && !sel->maximized)
 		setfloating(sel, !sel->isfloating);
 }
 
@@ -4181,6 +4301,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 			}
 		}
 		c->scratch = NULL;
+		c->sticky = c->maximized = 0;
+		c->minimized = 0;
 		c->id = 0;
 		/* Do not clone the overlay as a pickable buffer in the unmap ghost. */
 		render_dim_destroy(&c->dim);
@@ -4303,7 +4425,7 @@ updatemons(struct wl_listener *listener, void *data)
 				continue;
 			if (c->isfullscreen)
 				resize(c, m->m, 0);
-			else if ((c->isfloating || !layout(m)->arrange) && !wlr_box_empty(&old)
+			else if (!c->maximized && (c->isfloating || !layout(m)->arrange) && !wlr_box_empty(&old)
 					&& (m->m.x != old.x || m->m.y != old.y))
 				resize(c, (struct wlr_box){.x = c->geom.x + m->m.x - old.x,
 						.y = c->geom.y + m->m.y - old.y,
@@ -4539,7 +4661,7 @@ configurex11(struct wl_listener *listener, void *data)
 	if (c->isfullscreen) {
 		/* It keeps the whole monitor, and is told so */
 		resize(c, c->mon->m, 0);
-	} else if ((c->isfloating && c != grabc) || !layout(c->mon)->arrange) {
+	} else if (!c->maximized && ((c->isfloating && c != grabc) || !layout(c->mon)->arrange)) {
 		resize(c, (struct wlr_box){.x = event->x - c->bw,
 				.y = event->y - c->bw, .width = event->width + c->bw * 2,
 				.height = event->height + c->bw * 2}, 0);

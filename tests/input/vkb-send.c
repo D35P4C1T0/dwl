@@ -52,6 +52,9 @@ struct key_entry {
 };
 
 static const struct key_entry key_table[] = {
+	{ "z", KEY_Z }, { "v", KEY_V }, { "b", KEY_B }, { "r", KEY_R },
+	{ "left", KEY_LEFT }, { "right", KEY_RIGHT }, { "up", KEY_UP }, { "down", KEY_DOWN },
+	{ "esc", KEY_ESC }, { "period", KEY_DOT }, { "comma", KEY_COMMA },
 	{ "0", KEY_0 }, { "1", KEY_1 }, { "2", KEY_2 }, { "3", KEY_3 },
 	{ "4", KEY_4 }, { "5", KEY_5 }, { "6", KEY_6 }, { "7", KEY_7 },
 	{ "8", KEY_8 }, { "9", KEY_9 },
