@@ -80,6 +80,7 @@
 #include "xdg-shell-protocol.h"
 #include "util.h"
 #include "src/layouts/master.h"
+#include "src/layouts/direction.h"
 #include "src/render/pacing.h"
 #include "src/tags.h"
 
@@ -337,6 +338,8 @@ static void destroysessionlock(struct wl_listener *listener, void *data);
 static void destroykeyboardgroup(struct wl_listener *listener, void *data);
 static Monitor *dirtomon(enum wlr_direction dir);
 static void focusclient(Client *c, LayerSurface *l, int lift);
+static void focusdir(const Arg *arg);
+static void swapdir(const Arg *arg);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
 static Client *focustop(Monitor *m);
@@ -550,9 +553,24 @@ static struct wlr_xwayland *xwayland;
 #define SMART_GAPS 1
 #endif
 
+#ifndef DIRECTION_WRAP
+#define DIRECTION_WRAP 0
+#endif
+#ifndef MODKEY
+#define MODKEY WLR_MODIFIER_ALT
+#endif
+
 /* Explicit bindings in keys[] take precedence. */
 static const Key layoutkeys[] = {
 	{ MODKEY, XKB_KEY_g, togglegaps, {0} },
+#define DIRKEY(sym, dir) \
+	{ MODKEY, XKB_KEY_##sym, focusdir, {.i = dir} }, \
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_##sym, swapdir, {.i = dir} }
+	DIRKEY(Left, DWL_DIR_LEFT),
+	DIRKEY(Right, DWL_DIR_RIGHT),
+	DIRKEY(Up, DWL_DIR_UP),
+	DIRKEY(Down, DWL_DIR_DOWN),
+#undef DIRKEY
 };
 
 /* attempt to encapsulate suck into one file */
@@ -1896,6 +1914,68 @@ focusclient(Client *c, LayerSurface *l, int lift)
 
 	if (!client_is_unmanaged(c))
 		focused_client = c;
+}
+
+static DwlRect
+clientrect(Client *c)
+{
+	return (DwlRect){ c->geom.x, c->geom.y, c->geom.width, c->geom.height };
+}
+
+static Client *
+neighbor(DwlDirection dir, int swap)
+{
+	Client *c, *sel = focused_client;
+	DwlDirSearch search;
+	uint64_t id;
+
+	if (locked || !sel || !VISIBLEON(sel, selmon) || sel->isfullscreen
+			|| client_get_parent(sel) || seat->keyboard_state.focused_surface != client_surface(sel)
+			|| (swap && (sel->isfloating || layout(selmon)->arrange != tile)))
+		return NULL;
+	if (!dwl_dir_search_init(&search, dir, sel->id, clientrect(sel), DIRECTION_WRAP))
+		return NULL;
+	wl_list_for_each(c, &clients, link) {
+		if (!VISIBLEON(c, selmon))
+			continue;
+		if (c->isfullscreen)
+			return NULL;
+		if (!swap || !c->isfloating)
+			dwl_dir_search_consider(&search, c->id, clientrect(c));
+	}
+	if (dwl_dir_search_finish(&search, &id)) {
+		wl_list_for_each(c, &clients, link)
+			if (c->id == id)
+				return c;
+	}
+	return NULL;
+}
+
+void
+focusdir(const Arg *arg)
+{
+	Client *c = neighbor(arg->i, 0);
+	if (c)
+		focusclient(c, NULL, 1);
+}
+
+void
+swapdir(const Arg *arg)
+{
+	Client *other = neighbor(arg->i, 1);
+	struct wl_list slot, *sel;
+
+	if (!other)
+		return;
+	/* A placeholder also handles adjacent links in either order. */
+	sel = &focused_client->link;
+	wl_list_insert(sel, &slot);
+	wl_list_remove(sel);
+	wl_list_insert(&other->link, sel);
+	wl_list_remove(&other->link);
+	wl_list_insert(&slot, &other->link);
+	wl_list_remove(&slot);
+	arrange(selmon);
 }
 
 void
