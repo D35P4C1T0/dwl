@@ -187,7 +187,7 @@ check_dependencies() {
 check_dependencies
 
 REPO=$(cd "$REPO" && pwd)
-COMMIT_SHA=$(git -C "$REPO" rev-parse --verify "${REV}^{commit}" 2>/dev/null) \
+COMMIT_SHA=$(git -C "$REPO" rev-parse --verify --end-of-options "${REV}^{commit}" 2>/dev/null) \
 	|| die "invalid git revision '$REV' in $REPO"
 
 # --- Private workspace & clean archive export ---
@@ -215,6 +215,7 @@ extract_lane_dir() {
 	printf '%s\n' "$dir"
 }
 
+export NATIVE_DIR XWAYLAND_DIR SAN_DIR DIST_SRC DIST_UNPACK
 run_lane() {
 	local name="$1"
 	local body="$2"
@@ -252,9 +253,9 @@ run_lane() {
 # --- Lane 1: Native build + make check + harness verification once ---
 NATIVE_DIR=$(extract_lane_dir "native")
 run_lane "native" "
-	cd '$NATIVE_DIR'
+	cd \"\$NATIVE_DIR\"
 	make -j'$JOBS'
-	ldd ./dwl | grep -q 'libwlroots-0.21'
+	ldd ./dwl | grep -F 'libwlroots-0.21'
 	make check
 	make check-smoke-verify
 "
@@ -262,10 +263,10 @@ run_lane "native" "
 # --- Lane 2: XWayland build + make check + real headless X11 client ---
 XWAYLAND_DIR=$(extract_lane_dir "xwayland")
 run_lane "xwayland" "
-	cd '$XWAYLAND_DIR'
+	cd \"\$XWAYLAND_DIR\"
 	make -j'$JOBS' XWAYLAND=-DXWAYLAND XLIBS='xcb xcb-icccm'
-	ldd ./dwl | grep -q 'libwlroots-0.21'
-	ldd ./dwl | grep -q 'libxcb-icccm'
+	ldd ./dwl | grep -F 'libwlroots-0.21'
+	ldd ./dwl | grep -F 'libxcb-icccm'
 	make check
 	./tests/integration/clients.sh x11 ./dwl
 "
@@ -273,12 +274,12 @@ run_lane "xwayland" "
 # --- Lane 3: Sanitizer lane (ASan + UBSan with explicit leak policy) ---
 SAN_DIR=$(extract_lane_dir "sanitizer")
 run_lane "sanitizer" "
-	cd '$SAN_DIR'
-	make -j'$JOBS' \
-		CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer' \
+	cd \"\$SAN_DIR\"
+	export CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer' \
 		LDFLAGS='-fsanitize=address,undefined'
-	ldd ./dwl | grep -q 'libwlroots-0.21'
-	ldd ./dwl | grep -q 'libasan'
+	make -j'$JOBS'
+	ldd ./dwl | grep -F 'libwlroots-0.21'
+	ldd ./dwl | grep -F 'libasan'
 	ASAN_OPTIONS='detect_leaks=$DETECT_LEAKS:halt_on_error=1:abort_on_error=0' \
 	UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1' \
 		make check
@@ -289,16 +290,18 @@ DIST_SRC=$(extract_lane_dir "dist-src")
 DIST_UNPACK="$WORKDIR/dist-unpack"
 mkdir -m 0700 "$DIST_UNPACK"
 run_lane "dist" "
-	cd '$DIST_SRC'
+	cd \"\$DIST_SRC\"
 	make dist
 	set -- dwl-*.tar.gz
-	[ \$# -eq 1 ] && [ -f \"\$1\" ]
-	tar -xf \"\$1\" -C '$DIST_UNPACK'
-	set -- '$DIST_UNPACK'/dwl-*
-	[ \$# -eq 1 ] && [ -d \"\$1\" ]
+	[ \$# -eq 1 ]
+	[ -f \"\$1\" ]
+	tar -xf \"\$1\" -C \"\$DIST_UNPACK\"
+	set -- \"\$DIST_UNPACK\"/dwl-*
+	[ \$# -eq 1 ]
+	[ -d \"\$1\" ]
 	cd \"\$1\"
 	make -j'$JOBS'
-	ldd ./dwl | grep -q 'libwlroots-0.21'
+	ldd ./dwl | grep -F 'libwlroots-0.21'
 	make check
 "
 
