@@ -243,24 +243,7 @@ MAKE_ARGS=("-C" "$SRCDIR" "-j$JOBS")
 make "${MAKE_ARGS[@]}" dwl >"$LOGDIR/build.log" 2>&1 || fail_test "failed to build temporary 31-tag dwl"
 DWL_BIN="$SRCDIR/dwl"
 
-# --- Build private vkb-send (injecting period/comma if missing) and smoke-client ---
-VKB_COPY="$BUILDDIR/vkb-send.c"
-cp "$VKB_SRC" "$VKB_COPY"
-NEED_PERIOD=0; grep -q '"period"' "$VKB_COPY" || NEED_PERIOD=1
-NEED_COMMA=0;  grep -q '"comma"'  "$VKB_COPY" || NEED_COMMA=1
-if [ "$NEED_PERIOD" -eq 1 ] || [ "$NEED_COMMA" -eq 1 ]; then
-	awk -v np="$NEED_PERIOD" -v nc="$NEED_COMMA" '
-		{ print }
-		!done && /key_table\[\] = \{/ {
-			if (np) print "\t{ \"period\", KEY_DOT },"
-			if (nc) print "\t{ \"comma\", KEY_COMMA },"
-			done = 1
-		}
-		END { if (!done) exit 1 }
-	' "$VKB_COPY" >"$VKB_COPY.tmp" || fail_test "failed to inject period/comma into temporary vkb-send.c"
-	mv "$VKB_COPY.tmp" "$VKB_COPY"
-fi
-
+# Build the keyboard and native Wayland clients in the private directory.
 "$SCANNER" client-header "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.h" \
 	>>"$LOGDIR/build.log" 2>&1 || fail_test "wayland-scanner vkb header failed"
 "$SCANNER" private-code "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
@@ -275,7 +258,7 @@ fi
 	-Werror=strict-prototypes -Werror=implicit -Werror=return-type \
 	-Werror=incompatible-pointer-types \
 	-I"$BUILDDIR" $(pkg-config --cflags wayland-client xkbcommon) \
-	"$VKB_COPY" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
+	"$VKB_SRC" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
 	$(pkg-config --libs wayland-client xkbcommon) \
 	-o "$BUILDDIR/vkb-send" >>"$LOGDIR/build.log" 2>&1 || fail_test "failed to compile vkb-send"
 

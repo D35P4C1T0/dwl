@@ -5,8 +5,8 @@
 #   Alt+Shift+z restore latest minimized window on current view (skips exited)
 #   Alt+v       toggle sticky across tag switches while retaining original tags
 #
-# Uses private runtime/temp directories, headless Pixman, Foot, and a temporary
-# build of tests/input/vkb-send.c (injecting z/v/b keys if not yet present).
+# Uses private runtime/temp directories, headless Pixman, Foot, and a private
+# build of tests/input/vkb-send.c.
 
 set -euo pipefail
 
@@ -205,20 +205,6 @@ LOGDIR="$WORKDIR/logs"
 BUILDDIR="$WORKDIR/build"
 mkdir -m 0700 "$RUNDIR" "$WORKDIR/home" "$WORKDIR/cfg" "$WORKDIR/cache" "$WORKDIR/data" "$BUILDDIR" "$LOGDIR"
 
-# Generate private temporary copy of vkb-send.c and inject z, v, b if missing.
-INJECT=""
-for pair in "z:KEY_Z" "v:KEY_V" "b:KEY_B"; do
-	k=${pair%%:*}
-	code=${pair#*:}
-	if ! grep -qE "\{[[:space:]]*\"$k\"[[:space:]]*," "$VKB_SRC"; then
-		INJECT="${INJECT}"$'\t'"{ \"${k}\", ${code} },"$'\n'
-	fi
-done
-awk -v add="$INJECT" '
-	{ print }
-	/key_table\[\] = \{/ && add != "" { printf "%s", add; add = "" }
-' "$VKB_SRC" >"$BUILDDIR/vkb-send.c"
-
 "$SCANNER" client-header "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.h" \
 	>"$LOGDIR/build.log" 2>&1 || fail_test "wayland-scanner client-header failed"
 "$SCANNER" private-code "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
@@ -229,7 +215,7 @@ awk -v add="$INJECT" '
 	-Werror=strict-prototypes -Werror=implicit -Werror=return-type \
 	-Werror=incompatible-pointer-types \
 	-I"$BUILDDIR" $(pkg-config --cflags wayland-client xkbcommon) \
-	"$BUILDDIR/vkb-send.c" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
+	"$VKB_SRC" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
 	$(pkg-config --libs wayland-client xkbcommon) \
 	-o "$BUILDDIR/vkb-send" >>"$LOGDIR/build.log" 2>&1 || fail_test "failed to compile vkb-send"
 VKB_BIN="$BUILDDIR/vkb-send"

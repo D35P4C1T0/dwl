@@ -18,7 +18,7 @@ Repeatable private headless integration test implementing the `PLAN.md` M1 exit 
 Same dependencies already required to build `dwl` and `tests/input/vkb.sh`:
 - `bash`, `env`, `make`, `mktemp`, `chmod`, `rm`, `cp`, `kill`, `awk`, `tail`, `grep`, `sleep` (optional `setsid`)
 - `${CC:-cc}`, `pkg-config`, `wayland-scanner`, `wlroots-0.21`, `wayland-server`, `wayland-client`, `wayland-protocols`, `xkbcommon`, `libinput`
-- Reuses `tests/input/vkb-send.c` (injecting `period`/`comma` into a private temporary copy only if absent) and `tests/smoke/smoke-client.c`.
+- Reuses `tests/input/vkb-send.c` and `tests/smoke/smoke-client.c`.
 
 ## Usage
 
@@ -31,11 +31,4 @@ UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 ./tests/outputs/m1-exit.sh \
     --cflags '-O1 -fsanitize=address,undefined -fno-omit-frame-pointer' \
     --ldflags '-fsanitize=address,undefined'
-```
-
-## Proposed Makefile integration (lead-owned)
-
-```makefile
-check-outputs:
-	./tests/outputs/m1-exit.sh
 ```

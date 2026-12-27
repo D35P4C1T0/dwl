@@ -81,6 +81,7 @@
 #include "util.h"
 #include "src/layouts/master.h"
 #include "src/layouts/split.h"
+#include "src/layouts/resize.h"
 #include "src/render/preview.h"
 #include "src/layouts/columns.h"
 #include "src/layouts/weights.h"
@@ -382,6 +383,9 @@ static int keyrepeat(void *data);
 static void killclient(const Arg *arg);
 static void locksession(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
+static void endresize(void);
+static void resizemode(const Arg *arg);
+static void resizearrow(const Arg *arg);
 static void minimize(const Arg *arg);
 static void minimizenotify(struct wl_listener *listener, void *data);
 static void setmaximized(Client *c, int enabled);
@@ -462,6 +466,8 @@ static void zoom(const Arg *arg);
 static pid_t child_pid = -1;
 static int locked;
 static Client *focused_client;
+static uint64_t resize_owner;
+static struct resize_state resize_saved;
 static struct wl_display *dpy;
 static struct wl_event_loop *event_loop;
 static struct wlr_backend *backend;
@@ -618,7 +624,21 @@ static Scratchpad scratchpads[] = { SCRATCHPADS };
 
 /* Explicit bindings in keys[] take precedence. */
 static const Layout centered = { "|M|", centeredmaster };
+typedef struct { int horizontal, vertical, fine; } ResizeStep;
+static const Key resizekeys[] = {
+	{ 0, XKB_KEY_Escape, resizemode, {.i = -1} },
+	{ 0, XKB_KEY_Return, resizemode, {.i = 1} },
+#define RESIZEKEY(sym, dx, dy) \
+	{ 0, XKB_KEY_##sym, resizearrow, {.v = &(ResizeStep){dx, dy, 0}} }, \
+	{ WLR_MODIFIER_SHIFT, XKB_KEY_##sym, resizearrow, {.v = &(ResizeStep){dx, dy, 1}} }
+	RESIZEKEY(Left, -1, 0),
+	RESIZEKEY(Right, 1, 0),
+	RESIZEKEY(Up, 0, 1),
+	RESIZEKEY(Down, 0, -1),
+#undef RESIZEKEY
+};
 static const Key layoutkeys[] = {
+	{ MODKEY, XKB_KEY_r, resizemode, {0} },
 	{ MODKEY, XKB_KEY_z, minimize, {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_z, minimize, {.i = 1} },
 	{ MODKEY, XKB_KEY_v, togglesticky, {0} },
@@ -786,6 +806,8 @@ arrange(Monitor *m)
 	Client *c;
 	int tiled = 0;
 
+	if (resize_owner && m == selmon)
+		endresize();
 	if (cursor_mode == CurTile && grabc->mon == m)
 		canceltiledrag();
 	m->split_width = 0;
@@ -1015,6 +1037,7 @@ buttonpress(struct wl_listener *listener, void *data)
 
 	switch (event->state) {
 	case WL_POINTER_BUTTON_STATE_PRESSED:
+		endresize();
 		cursor_mode = CurPressed;
 		selmon = xytomon(cursor->x, cursor->y);
 		if (locked)
@@ -2044,6 +2067,8 @@ focusclient(Client *c, LayerSurface *l, int lift)
 	if (locked)
 		return;
 
+	if (c != focused_client)
+		endresize();
 	if (cursor_mode == CurTile && c != grabc)
 		canceltiledrag();
 
@@ -2341,6 +2366,12 @@ keybinding(uint32_t mods, xkb_keysym_t sym)
 	 * processing.
 	 */
 	const Key *k;
+
+	if (resize_owner) {
+		for (k = resizekeys; k < END(resizekeys); k++)
+			if (CLEANMASK(mods) == k->mod && sym == k->keysym)
+				return k;
+	}
 	for (k = keys; k < END(keys); k++) {
 		if (CLEANMASK(mods) == CLEANMASK(k->mod) && sym == k->keysym && k->func)
 			return k;
@@ -2382,14 +2413,20 @@ keypress(struct wl_listener *listener, void *data)
 			if (key) {
 				if (event->keycode < LENGTH(consumed))
 					consumed[event->keycode] = 1;
+				if (key->func != resizemode && key->func != resizearrow)
+					endresize();
 				key->func(&key->arg);
 				handled = 1;
-				repeat = key->func != togglescratch && key->func != minimize
+				repeat = key->func != resizemode && key->func != togglescratch && key->func != minimize
 						&& key->func != togglesticky && key->func != togglemaximized;
 				break;
 			}
 		}
 	}
+
+	if (!handled && resize_owner && event->state == WL_KEYBOARD_KEY_STATE_PRESSED
+			&& group->keysyms[0] != XKB_KEY_Shift_L && group->keysyms[0] != XKB_KEY_Shift_R)
+		endresize();
 
 	if (repeat && group->wlr_group->keyboard.repeat_info.delay > 0)
 		wl_event_source_timer_update(group->key_repeat_source,
@@ -3034,7 +3071,8 @@ printstatus(void)
 		printf("%s selmon %u\n", m->wlr_output->name, m == selmon);
 		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
 			m->wlr_output->name, occ, m->views.cur.mask, sel, urg);
-		printf("%s layout %s\n", m->wlr_output->name, m->ltsymbol);
+		printf("%s layout %s\n", m->wlr_output->name,
+				resize_owner && m == selmon ? "[R]" : m->ltsymbol);
 	}
 	fflush(stdout);
 }
@@ -3902,6 +3940,60 @@ windowaction(Client *c)
 }
 
 void
+endresize(void)
+{
+	if (!resize_owner)
+		return;
+	resize_owner = 0;
+	if (focused_client)
+		client_set_border_color(focused_client, focuscolor);
+	printstatus();
+}
+
+void
+resizemode(const Arg *arg)
+{
+	Client *c = geometrytarget();
+
+	if (resize_owner) {
+		if (arg->i < 0 && c && c->id == resize_owner) {
+			profile(selmon)->mfact = resize_saved.ratio;
+			c->weight = resize_saved.weight;
+			arrange(selmon);
+		}
+		endresize();
+		return;
+	}
+	if (arg->i || !windowaction(c) || c->isfloating
+			|| (layout(selmon)->arrange != tile && layout(selmon)->arrange != centeredmaster))
+		return;
+	resize_owner = c->id;
+	resize_saved = (struct resize_state){ profile(selmon)->mfact, c->weight };
+	client_set_border_color(c, (const float[]){ 1.0f, 0.55f, 0.12f, 1.0f });
+	printstatus();
+}
+
+void
+resizearrow(const Arg *arg)
+{
+	const ResizeStep *step = arg->v;
+	Client *c = geometrytarget();
+	struct resize_state next;
+
+	if (!windowaction(c) || c->id != resize_owner || c->isfloating
+			|| (layout(selmon)->arrange != tile && layout(selmon)->arrange != centeredmaster)) {
+		endresize();
+		return;
+	}
+	next = resize_step((struct resize_state){ profile(selmon)->mfact, c->weight },
+			step->horizontal, step->vertical, step->fine);
+	profile(selmon)->mfact = next.ratio;
+	c->weight = next.weight;
+	layout(selmon)->arrange(selmon);
+	transactionschedule();
+}
+
+void
 minimize(const Arg *arg)
 {
 	Client *c, *target = geometrytarget();
@@ -4284,8 +4376,10 @@ unmapnotify(struct wl_listener *listener, void *data)
 		cursor_mode = CurNormal;
 		grabc = NULL;
 	}
-	if (c == focused_client)
+	if (c == focused_client) {
+		resize_owner = 0;
 		focused_client = NULL;
+	}
 
 	if (!client_is_unmanaged(c)) {
 		wlr_log(WLR_DEBUG, "client %"PRIu64" unmapped", c->id);
@@ -4769,6 +4863,9 @@ main(int argc, char *argv[])
 					"  Alt+Arrows       Focus a neighbor\n"
 					"  Alt+Shift+Arrows Swap tiles\n"
 					"  Alt+G            Toggle gaps for this tag\n"
+					"  Alt+R            Resize tiles with arrows (Shift fine, Enter save, Esc undo)\n"
+					"  Alt+Z            Minimize (add Shift to restore)\n"
+					"  Alt+V / Alt+B    Toggle sticky / maximize\n"
 					"  Alt+U / Alt+T    Centered / ordinary master layout\n"
 					"  Alt+- / = / \\    Decrease / increase / reset row weight\n"
 					"  Alt+S            Toggle scratch terminal\n"

@@ -16,18 +16,20 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/direction.c src/tags.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
-HEADERS = src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/direction.h src/tags.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
+SRC = dwl.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
+HEADERS = src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
 all: dwl
 
-.PHONY: check check-pointer check-input check-unit check-smoke-verify
+.PHONY: check check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
 check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
 	"$$dir/master"; \
 	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/split/test_split.c src/layouts/split.c $(LDFLAGS) -lm -o "$$dir/split"; \
 	"$$dir/split"; \
+	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/resize/test_resize.c src/layouts/resize.c src/layouts/split.c src/layouts/weights.c $(LDFLAGS) -lm -o "$$dir/resize"; \
+	"$$dir/resize"; \
 	$(CC) -Isrc/render $(DWLCFLAGS) tests/preview/test_preview.c src/render/preview.c src/render/dim.c $(LDFLAGS) $(LDLIBS) -o "$$dir/preview"; \
 	"$$dir/preview"; \
 	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/columns/test_columns.c src/layouts/columns.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/columns"; \
@@ -44,6 +46,10 @@ check-unit:
 	"$$dir/pacing"; \
 	$(CC) -Isrc/render $(DWLCFLAGS) tests/dim/test_dim.c src/render/dim.c $(LDFLAGS) $(LDLIBS) -o "$$dir/dim"; \
 	"$$dir/dim"
+check-windows: dwl
+	./tests/windows/actions.sh ./dwl
+check-outputs:
+	./tests/outputs/m1-exit.sh
 check-pointer: dwl
 	python3 tests/pointer/check.py ./dwl
 check-input: dwl

@@ -16,6 +16,8 @@ def build(directory):
         sources.append(dest)
     flags = sp.check_output(["pkg-config", "--cflags", "--libs", "wayland-client",
                              "xkbcommon"], text=True).split()
+    sp.run(["cc", "-I", directory, "tests/input/vkb-send.c", sources[0], *flags,
+            "-o", directory / "key"], check=True)
     sp.run(["cc", "-I", directory, "tests/pointer/vptr-drag.c", *sources, *flags,
             "-o", directory / "drag"], check=True)
 
@@ -47,6 +49,26 @@ def exercise():
             wait_for(lambda: len(set(sample())) == 1)
     wait_for(lambda: sample()[8] == bytes((0, 85, 119)))
     initial = sample()
+    def press(*keys):
+        sp.run([directory / "key", *keys], env=env, check=True, timeout=5)
+
+    width = initial.count(initial[300])
+    press("alt+r", "right")
+    wait_for(lambda: sample().count(initial[300]) == width + 63)
+    press("shift+right")
+    wait_for(lambda: sample().count(initial[300]) == width + 75)
+    press("esc")
+    wait_for(lambda: sample() == initial)
+    press("alt+r", "right", "return")
+    wait_for(lambda: sample().count(initial[300]) == width + 63)
+    press("alt+b")
+    wait_for(lambda: sample().count(initial[300]) == 1278)
+    press("alt+b")
+    wait_for(lambda: sample().count(initial[300]) == width + 63)
+    press("alt+r", "left", "return")
+    wait_for(lambda: sample() == initial)
+    print("PASS coarse and fine resize, rollback, commit and maximize restoration")
+
     base = [directory / "drag", "--socket", socket, "--from", "300,200", "--button"]
     sp.run([*base, "right", "--to", "400,200"], env=env, check=True, timeout=5)
     wait_for(lambda: sample().count(initial[300]) == initial.count(initial[300]) + 100)

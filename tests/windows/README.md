@@ -16,4 +16,4 @@ Standalone private headless Pixman integration test verifying M1 window actions 
 tests/windows/actions.sh /path/to/dwl
 ```
 
-Requires `foot`, `pkg-config`, `wayland-scanner`, `wayland-client`, `xkbcommon`, and a C compiler. Builds a private temporary copy of `tests/input/vkb-send.c` with `z`, `v`, and `b` injected into `key_table[]` if absent.
+Requires `foot`, `pkg-config`, `wayland-scanner`, `wayland-client`, `xkbcommon`, and a C compiler. Builds a private temporary copy of `tests/input/vkb-send.c`.
