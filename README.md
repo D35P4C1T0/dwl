@@ -80,6 +80,17 @@ created. Check out the [dwl-patches] repository!
 
 ## Running dwl
 
+With the shipped defaults, **Alt+P** opens the first available launcher
+(wmenu-run, Fuzzel, Wofi, then tofi-drun). Set `DWL_LAUNCHER` to an
+executable name or path for an explicit choice. Use a wrapper for arguments.
+This also applies to an existing bare `wmenu-run` binding. Custom commands
+keep their arguments. Test discovery with `dwl -l` inside a running session.
+
+**Alt+Shift+Enter** opens Foot and **Alt+Shift+Q** exits. Run `dwl -h` for
+help. Fresh configurations bind **Alt+F1** to show help in Foot when dwl is
+on PATH. Existing `config.h` files are preserved. Copy the F1 entry from
+`config.def.h` and rebuild to add it to an existing configuration.
+
 dwl can be run on any of the backends supported by wlroots. This means you can
 run it as a separate window inside either an X11 or Wayland session, as well as
 directly from a VT console. Depending on your distro's setup, you may need to

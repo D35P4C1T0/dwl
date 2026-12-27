@@ -29,6 +29,7 @@ check-layout:
 check-smoke-verify: dwl
 	./tests/smoke/verify.sh ./dwl
 check: dwl check-layout
+	./tests/launcher/check.sh
 	./tests/smoke/headless.sh $(SMOKE_FLAGS) ./dwl
 
 dwl: $(SRC) $(HEADERS) client.h config.h ime.h util.h config.mk cursor-shape-v1-protocol.h \

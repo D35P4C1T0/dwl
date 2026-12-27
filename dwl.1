@@ -6,6 +6,8 @@
 .Nd dwm for Wayland
 .Sh SYNOPSIS
 .Nm
+.Op Fl h
+.Op Fl l
 .Op Fl v
 .Op Fl d
 .Op Fl s Ar startup command
@@ -15,6 +17,12 @@ is a Wayland compositor based on wlroots.
 It is intended to fill the same space in the Wayland world that
 .Nm dwm
 does for X11.
+.Pp
+Use
+.Fl h
+to print default shortcuts or
+.Fl l
+to start the application launcher in an existing session.
 .Pp
 When given the
 .Fl v
@@ -54,8 +62,11 @@ Move window to a single tag.
 .It Mod-Ctrl-Shift-[1-9]
 Toggle tag for window.
 .It Mod-p
-Spawn
-.Xr wmenu-run 1 .
+Run the executable named by
+.Ev DWL_LAUNCHER
+without arguments, or try wmenu-run, fuzzel, wofi and tofi-drun in order.
+.It Mod-F1
+Show default shortcuts in Foot (requires dwl on PATH).
 .It Mod-Shift-Return
 Spawn
 .Xr foot 1 .

@@ -1,6 +1,7 @@
 /*
  * See LICENSE file for copyright and license details.
  */
+#include <errno.h>
 #include <getopt.h>
 #include <libinput.h>
 #include <limits.h>
@@ -3228,14 +3229,48 @@ snapshot(struct wlr_scene_node *node, struct wlr_scene_tree *parent, void *data)
 	return copy;
 }
 
+static void
+launchmenu(void)
+{
+	char *menus[][4] = {
+		{ "wmenu-run" },
+		{ "fuzzel" },
+		{ "wofi", "--show", "drun" },
+		{ "tofi-drun", "--drun-launch=true" },
+	};
+	char *override = getenv("DWL_LAUNCHER");
+	size_t i;
+
+	if (override && *override) {
+		execlp(override, override, (char *)NULL);
+		die("dwl: cannot start DWL_LAUNCHER %s:", override);
+	}
+	for (i = 0; i < LENGTH(menus); i++) {
+		execvp(menus[i][0], menus[i]);
+		if (errno != ENOENT && errno != ENOTDIR)
+			die("dwl: cannot start %s:", menus[i][0]);
+	}
+	die("dwl: install wmenu-run, fuzzel, wofi or tofi-drun, or set DWL_LAUNCHER");
+}
+
 void
 spawn(const Arg *arg)
 {
-	if (fork() == 0) {
+	char **cmd = (char **)arg->v;
+	pid_t pid = fork();
+
+	if (pid < 0) {
+		perror("dwl: fork");
+		return;
+	}
+	if (pid == 0) {
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
-		execvp(((char **)arg->v)[0], (char **)arg->v);
-		die("dwl: execvp %s failed:", ((char **)arg->v)[0]);
+		/* Preserve customized argv and support existing stock config.h files. */
+		if (!cmd[1] && !strcmp(cmd[0], "wmenu-run"))
+			launchmenu();
+		execvp(cmd[0], cmd);
+		die("dwl: execvp %s failed:", cmd[0]);
 	}
 }
 
@@ -3923,12 +3958,23 @@ main(int argc, char *argv[])
 	char *startup_cmd = NULL;
 	int c;
 
-	while ((c = getopt(argc, argv, "s:hdv")) != -1) {
+	while ((c = getopt(argc, argv, "s:hdvl")) != -1) {
 		if (c == 's')
 			startup_cmd = optarg;
 		else if (c == 'd')
 			log_level = WLR_DEBUG;
-		else if (c == 'v')
+		else if (c == 'l')
+			launchmenu();
+		else if (c == 'h') {
+			puts("Usage: dwl [-d] [-s startup-command] | -h | -l | -v\n"
+					"Default shortcuts (custom config.h may differ)\n"
+					"  Alt+P            Launch an application\n"
+					"  Alt+Shift+Enter  Open Foot\n"
+					"  Alt+1..9         Switch tags\n"
+					"  Alt+Shift+C      Close window\n"
+					"  Alt+Shift+Q      Exit dwl");
+			return EXIT_SUCCESS;
+		} else if (c == 'v')
 			die("dwl " VERSION);
 		else
 			goto usage;
@@ -3945,5 +3991,5 @@ main(int argc, char *argv[])
 	return EXIT_SUCCESS;
 
 usage:
-	die("Usage: %s [-v] [-d] [-s startup command]", argv[0]);
+	die("Usage: %s [-d] [-s startup command] | -h | -l | -v", argv[0]);
 }

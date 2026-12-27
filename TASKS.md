@@ -46,7 +46,9 @@ All four assignments started from local develop at `c1d3ddec6d6559650d7435c126be
 - Use bounded waits, failure diagnostics, traps, and only owned PIDs. Avoid host sockets, user startup files and shared temporary filenames. Document dependencies. A missing required tool must never count as a pass.
 - Demonstrate two simultaneous successful runs plus invalid binary, startup timeout and interrupted-run cleanup. Report any unavailable checks. Provide a proposed `make check` recipe and an initial timing method. Leave CI, X11 runtime and comparative benchmarks for follow-ups.
 
-## Wave 1 — Ready, unclaimed
+## Wave 1 — Active
+
+L1 on develop and A1, B1, C1 on task/A1, task/B1, task/C1 started from 62d31b858d6eaf14872acae234b73aee2fd4431e. Existing isolated worker directories were reused with fresh branches.
 
 Use fresh worktrees from local develop containing D09–D11. The following first slices supersede the broad wave table. Run only the assigned slice. Production wiring in dwl.c and the root Makefile belongs to the lead after review.
 
@@ -56,15 +58,15 @@ First extract master_width per ARCHITECTURE.md in a standalone commit with table
 
 ### A1 — Production view selection
 
-**Ready. Write only** `src/tags.c`, `src/tags.h`, `tests/tags/`. Implement the pure mask and history portion of D09. Expose a pair of views (mask, zero-based primary, all flag) and init, select, toggle and previous operations on caller-owned state. Return changed, unchanged or invalid without mutation on error. Keep profiles and focus in the caller. No client registry, allocations or wlroots includes. Provide standalone strict C tests covering 1/9/31 tags, invalid bits, all-tags exits, independent outputs and exact history restoration under UBSan. Supply call examples for view and toggleview.
+**Active. Write only** `src/tags.c`, `src/tags.h`, `tests/tags/`. Implement the pure mask and history portion of D09. Expose a pair of views (mask, zero-based primary, all flag) and init, select, toggle and previous operations on caller-owned state. Return changed, unchanged or invalid without mutation on error. Keep profiles and focus in the caller. No client registry, allocations or wlroots includes. Provide standalone strict C tests covering 1/9/31 tags, invalid bits, all-tags exits, independent outputs and exact history restoration under UBSan. Supply call examples for view and toggleview.
 
 ### B1 — Presentation statistics
 
-**Ready. Write only** `src/render/pacing.c`, `src/render/pacing.h`, `tests/pacing/`. Implement a bounded per-output accumulator consuming monotonic nanoseconds, presented/discarded flag and refresh interval in nanoseconds. Return sample counts, discarded count, and interval percentiles with documented window and units. Reset on output changes. Test equal/backward timestamps, dropped events, variable refresh, wraparound and independent outputs. No timers, scene mutation, or fabricated latency measurements. Supply listener and teardown examples against pinned headers for the lead. Dimming follows separately after hit testing is addressed.
+**Active. Write only** `src/render/pacing.c`, `src/render/pacing.h`, `tests/pacing/`. Implement a bounded per-output accumulator consuming monotonic nanoseconds, presented/discarded flag and refresh interval in nanoseconds. Return sample counts, discarded count, and interval percentiles with documented window and units. Reset on output changes. Test equal/backward timestamps, dropped events, variable refresh, wraparound and independent outputs. No timers, scene mutation, or fabricated latency measurements. Supply listener and teardown examples against pinned headers for the lead. Dimming follows separately after hit testing is addressed.
 
 ### C1 — Repeatable build matrix
 
-**Ready. Write only** `tests/matrix/`. Provide a local CI entry script and README that export a specified committed revision to a private directory, run clean native and XWayland builds, make check on both, the harness verification once, and the real headless X11 client case. Add a sanitizer lane with explicit leak policy and a dist archive build check. Bound runtimes, fail clearly on missing tools, and clean up on failure. Demonstrate success and an intentional failure. No package installation, network setup or hosted workflow changes.
+**Active. Write only** `tests/matrix/`. Provide a local CI entry script and README that export a specified committed revision to a private directory, run clean native and XWayland builds, make check on both, the harness verification once, and the real headless X11 client case. Add a sanitizer lane with explicit leak policy and a dist archive build check. Bound runtimes, fail clearly on missing tools, and clean up on failure. Demonstrate success and an intentional failure. No package installation, network setup or hosted workflow changes.
 
 ## Subsequent waves — Planned
 
