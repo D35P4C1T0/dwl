@@ -90,12 +90,13 @@
 #include "src/render/pacing.h"
 #include "src/render/dim.h"
 #include "src/tags.h"
+#include "src/ancestry.h"
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
 #define ONVIEW(C, M)            ((M) && (C)->mon == (M) && ((C)->scratch \
                                 ? (C)->scratch->visible : (C)->sticky || ((C)->tags & (M)->views.cur.mask) != 0))
-#define VISIBLEON(C, M)         (ONVIEW(C, M) && !(C)->minimized)
+#define VISIBLEON(C, M)         (ONVIEW(C, M) && !(C)->minimized && !(C)->swallowed_by)
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 
@@ -150,6 +151,7 @@ typedef struct {
 	struct wlr_scene_tree *scene;
 	uint64_t id; /* valid only while mapped and managed */
 	Scratchpad *scratch;
+	uint64_t swallowed_by; /* child mapping ID, never a process ID */
 	uint64_t minimized; /* ordering token, zero while shown */
 	int sticky, maximized, wasfloating;
 	int ontop, pin_wasfloating;
@@ -447,6 +449,8 @@ static void tile(Monitor *m);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
+static int launchblocked(Monitor *m);
+static int windowaction(Client *c);
 static void runorraise(const Arg *arg);
 static void toggleontop(const Arg *arg);
 static void togglescratch(const Arg *arg);
@@ -631,6 +635,12 @@ static struct wlr_xwayland *xwayland;
 #endif
 static Scratchpad scratchpads[] = { SCRATCHPADS };
 
+#ifndef SWALLOW_TERMINALS
+#define SWALLOW_TERMINALS 0
+#endif
+#ifndef TERMINAL_APPID
+#define TERMINAL_APPID "foot"
+#endif
 #ifndef LAUNCHERS
 #define LAUNCHERS { .appid = "foot", .cmd = (const char *const[]){ \
 	"foot", "--app-id=foot", NULL } }
@@ -788,6 +798,40 @@ applygeom(Client *c)
 	wlr_scene_subsurface_tree_set_clip(&c->image_capture_tree->node, &clip);
 }
 
+/* Only the focused native terminal can lend its tile. Process ancestry
+ * is a placement hint, never a credential or a durable window identity. */
+static uint32_t
+swallow(Client *c, Monitor *m)
+{
+	Client *term = focused_client;
+	pid_t child, parent;
+
+	if (!SWALLOW_TERMINALS || !c->id || !m || m != selmon || locked || grabc
+			|| !term || term == c || !VISIBLEON(term, m) || !layout(m)->arrange
+			|| seat->keyboard_state.focused_surface != client_surface(term)
+			|| client_is_x11(term) || client_is_x11(c) || c->isfloating
+			|| term->isfloating || term->isfullscreen || term->sticky
+			|| c->isfullscreen || client_wants_fullscreen(c)
+			|| c->surface.xdg->toplevel->requested.maximized
+			|| strcmp(client_get_appid(term), TERMINAL_APPID)
+			|| !strcmp(client_get_appid(c), TERMINAL_APPID) || !windowaction(term))
+		return 0;
+
+	wl_client_get_credentials(wl_resource_get_client(client_surface(c)->resource),
+			&child, NULL, NULL);
+	wl_client_get_credentials(wl_resource_get_client(client_surface(term)->resource),
+			&parent, NULL, NULL);
+	if (!process_descends_from(child, parent))
+		return 0;
+
+	/* Leave the terminal in both lists so unmapping either side is safe. */
+	term->swallowed_by = c->id;
+	c->weight = term->weight;
+	wl_list_remove(&c->link);
+	wl_list_insert(&term->link, &c->link);
+	return term->tags;
+}
+
 void
 applyrules(Client *c)
 {
@@ -815,6 +859,8 @@ applyrules(Client *c)
 	}
 
 	c->isfloating |= client_is_float_type(c);
+	if (!newtags)
+		newtags = swallow(c, mon);
 	setmon(c, mon, newtags);
 }
 
@@ -2576,7 +2622,7 @@ matchscratch(Client *c)
 	for (pad = scratchpads; pad < END(scratchpads); pad++) {
 		if (!pad->owner && !strcmp(client_get_appid(c), pad->appid)) {
 			pad->owner = c->id;
-			pad->visible = !locked;
+			pad->visible = !launchblocked(selmon);
 			pad->retry = 0;
 			return pad;
 		}
@@ -4220,7 +4266,7 @@ runorraise(const Arg *arg)
 	app = &launchers[arg->ui];
 	/* Focus order breaks ties. Never move a match off its own output. */
 	wl_list_for_each(c, &fstack, flink) {
-		if (!c->mon || !c->mon->wlr_output->enabled || c->scratch
+		if (!c->mon || !c->mon->wlr_output->enabled || c->scratch || c->swallowed_by
 				|| client_get_parent(c) || strcmp(client_get_appid(c), app->appid))
 			continue;
 		rank = 1 + (c->mon == selmon) + 2 * !!VISIBLEON(c, c->mon);
@@ -4469,7 +4515,21 @@ unmapnotify(struct wl_listener *listener, void *data)
 	}
 
 	if (!client_is_unmanaged(c)) {
+		Client *term;
+
 		wlr_log(WLR_DEBUG, "client %"PRIu64" unmapped", c->id);
+		if (SWALLOW_TERMINALS) {
+			wl_list_for_each(term, &clients, link) {
+				if (term->swallowed_by != c->id)
+					continue;
+				term->swallowed_by = 0;
+				/* setmon below already rearranges the child's output. */
+				if (term->mon && term->mon != c->mon)
+					arrange(term->mon);
+				break;
+			}
+			c->swallowed_by = 0;
+		}
 		if (c->scratch && c->scratch->owner == c->id) {
 			Client *child;
 

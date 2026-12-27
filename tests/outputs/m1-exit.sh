@@ -209,7 +209,9 @@ REAL_FOOT=""
 if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	REAL_FOOT=$(command -v foot 2>/dev/null || true)
 	[ -n "$REAL_FOOT" ] && [ -x "$REAL_FOOT" ] || die "missing required tool for --scratch: foot"
-	command -v wc >/dev/null 2>&1 || die "missing required tool for --scratch: wc"
+	for tool in wc grim python3; do
+		command -v "$tool" >/dev/null 2>&1 || die "missing tool for --scratch: $tool"
+	done
 fi
 command -v setsid >/dev/null 2>&1 && HAS_SETSID=1
 
@@ -257,16 +259,6 @@ make "${MAKE_ARGS[@]}" dwl >"$LOGDIR/build.log" 2>&1 || fail_test "failed to bui
 DWL_BIN="$SRCDIR/dwl"
 
 # Build the keyboard and native Wayland clients in the private directory.
-VKB_BUILD_SRC="$VKB_SRC"
-if [ "$CHECK_SCRATCH" -eq 1 ] && ! grep -q '"e"' "$VKB_SRC"; then
-	VKB_BUILD_SRC="$BUILDDIR/vkb-send.c"
-	awk '
-		{ print }
-		!done && /key_table\[\] = \{/ { print "\t{ \"e\", KEY_E },"; done = 1 }
-		END { if (!done) exit 1 }
-	' "$VKB_SRC" >"$VKB_BUILD_SRC" || fail_test "failed to inject key e into temporary vkb-send.c"
-fi
-
 "$SCANNER" client-header "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.h" \
 	>>"$LOGDIR/build.log" 2>&1 || fail_test "wayland-scanner vkb header failed"
 "$SCANNER" private-code "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
@@ -281,7 +273,7 @@ fi
 	-Werror=strict-prototypes -Werror=implicit -Werror=return-type \
 	-Werror=incompatible-pointer-types \
 	-I"$BUILDDIR" $(pkg-config --cflags wayland-client xkbcommon) \
-	"$VKB_BUILD_SRC" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
+	"$VKB_SRC" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
 	$(pkg-config --libs wayland-client xkbcommon) \
 	-o "$BUILDDIR/vkb-send" >>"$LOGDIR/build.log" 2>&1 || fail_test "failed to compile vkb-send"
 
@@ -557,6 +549,30 @@ assert_mon "$MON2" 1 1 "><>" "" "MON2 tag 1 still floating"
 send_key "alt+9"
 assert_mon "$MON2" 1 "$TAG31" "[M]" "" "MON2 tag 31 still monocle"
 
+# Measure the focused border along the two center lines after the transaction.
+scratch_size() {
+	env -i "${CLEAN_ENV[@]}" "WAYLAND_DISPLAY=$SOCK" python3 - "$1" <<'PYTHON'
+import subprocess, sys, time
+deadline = time.monotonic() + 3
+while time.monotonic() < deadline:
+    ppm = subprocess.check_output(["grim", "-o", sys.argv[1], "-t", "ppm", "-"], timeout=3)
+    _, size, _, pixels = ppm.split(b"\n", 3)
+    w, h = map(int, size.split())
+    def border(x, y):
+        pos = 3 * (y*w + x)
+        return pixels[pos:pos+3] == bytes((0, 85, 119))
+    xs = [x for x in range(w) if border(x, h//2)]
+    ys = [y for y in range(h) if border(w//2, y)]
+    if (len(xs) == len(ys) == 2 and abs(sum(xs) - w + 1) <= 1
+            and abs(sum(ys) - h + 1) <= 1):
+        print(xs[1]-xs[0]+1, ys[1]-ys[0]+1)
+        break
+    time.sleep(.04)
+else:
+    sys.exit("scratchpad did not center on " + sys.argv[1])
+PYTHON
+}
+
 # --- Optional: cross-output single-instance scratchpad & fullscreen refusal ---
 if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	spawn_client "m2-live" "$WORKDIR/m2.ready" "client-m2"
@@ -582,6 +598,7 @@ if [ "$CHECK_SCRATCH" -eq 1 ]; then
 	# Show centered floating scratchpad on MON1, then hide restoring m1-live-a.
 	send_key "alt+s"
 	assert_mon "$MON1" 1 "$TAG31" "*" "dwl-scratch" "scratch shown on MON1" 1 0
+	size=$(scratch_size "$MON1") || fail_test "MON1 scratch geometry"
 	[ "$(wc -l <"$WORKDIR/home/launches")" -eq 1 ] || fail_test "expected 1 scratchpad launch"
 
 	send_key "alt+s"
@@ -593,6 +610,7 @@ if [ "$CHECK_SCRATCH" -eq 1 ]; then
 
 	send_key "alt+s"
 	assert_mon "$MON2" 1 "$TAG31" "*" "dwl-scratch" "scratch recalled on MON2" 1 0
+	[ "$(scratch_size "$MON2")" = "$size" ] || fail_test "scratch size changed on recall"
 	assert_mon "$MON1" 0 "$TAG31" "*" "m1-live-a" "MON1 keeps m1-live-a after MON2 recall"
 	[ "$(wc -l <"$WORKDIR/home/launches")" -eq 1 ] || fail_test "duplicate scratchpad spawn on MON2"
 

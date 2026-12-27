@@ -16,12 +16,12 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
-HEADERS = src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
+SRC = dwl.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
+HEADERS = src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
 all: dwl
 
-.PHONY: check check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
+.PHONY: check check-swallow check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
 check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
@@ -42,10 +42,17 @@ check-unit:
 	"$$dir/direction"; \
 	$(CC) -Isrc $(DWLDEVCFLAGS) $(CFLAGS) tests/tags/test_tags.c src/tags.c $(LDFLAGS) -o "$$dir/tags"; \
 	"$$dir/tags"; \
+	$(CC) -Isrc $(DWLDEVCFLAGS) $(CFLAGS) tests/ancestry/test_ancestry.c src/ancestry.c $(LDFLAGS) -o "$$dir/ancestry"; \
+	"$$dir/ancestry"; \
 	$(CC) -Isrc/render $(DWLDEVCFLAGS) $(CFLAGS) tests/pacing/test_pacing.c src/render/pacing.c $(LDFLAGS) -o "$$dir/pacing"; \
 	"$$dir/pacing"; \
 	$(CC) -Isrc/render $(DWLCFLAGS) tests/dim/test_dim.c src/render/dim.c $(LDFLAGS) $(LDLIBS) -o "$$dir/dim"; \
 	"$$dir/dim"
+check-swallow: dwl
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	python3 tests/windows/swallow.py --disabled ./dwl; \
+	$(CC) $(SRC) $(DWLCFLAGS) -DSWALLOW_TERMINALS=1 $(LDFLAGS) $(LDLIBS) -o "$$dir/dwl"; \
+	python3 tests/windows/swallow.py "$$dir/dwl"
 check-windows: dwl
 	./tests/windows/actions.sh ./dwl
 check-outputs:

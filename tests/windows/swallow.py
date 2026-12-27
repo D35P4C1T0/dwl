@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Headless terminal-swallowing test using two native Foot clients and grim."""
-import argparse, os, shutil, subprocess as sp, sys, tempfile, time
+import argparse
+import os
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
 from pathlib import Path
 
+CHILD_RGB = bytes.fromhex("301020")
 ROOT_RGB = bytes((0x22, 0x22, 0x22))
 FOCUS_RGB = bytes((0x00, 0x55, 0x77))
 
@@ -14,7 +21,7 @@ def wait(name):
         time.sleep(0.02)
 wait("spawn")
 child = sp.Popen(["foot", "-c", "/dev/null", "--app-id", "swallow-child",
-                  "sleep", "30"], stderr=sp.DEVNULL)
+                  "-o", "colors-dark.background=301020", "sleep", "30"], stderr=sp.DEVNULL)
 try:
     wait("stop_child")
 finally:
@@ -65,10 +72,10 @@ def row_px(w, pixels, y):
     return [row[x:x + 3] for x in range(0, len(row), 3)]
 
 
-def fills_output(env):
+def fills_output(env, child=False):
     w, h, pixels = capture_ppm(env)
     mid, bot, top = row_px(w, pixels, h // 2), row_px(w, pixels, h - 1), row_px(w, pixels, 0)
-    return (len(set(mid)) == 1 and mid[0] != ROOT_RGB
+    return (len(set(mid)) == 1 and mid[0] != ROOT_RGB and (mid[0] == CHILD_RGB) == child
             and len(set(bot)) == 1 and bot[0] == mid[0]
             and top[w - 1] == mid[0])
 
@@ -77,7 +84,7 @@ def shows_two_tiles(env):
     w, h, pixels = capture_ppm(env)
     row = row_px(w, pixels, h // 2)
     return (row[0] == ROOT_RGB and row[8] == FOCUS_RGB
-            and row[w // 4] != ROOT_RGB
+            and row[w // 4] == CHILD_RGB
             and row[3 * w // 4] not in (ROOT_RGB, FOCUS_RGB)
             and len(set(row)) >= 4)
 
@@ -117,12 +124,9 @@ def run_test(dwl_bin, disabled):
         try:
             with status.open("w") as out_f, stderr_log.open("w") as err_f:
                 server = sp.Popen([str(dwl_bin)], env=env, stdout=out_f, stderr=err_f)
-            socks = []
-            wait_for(lambda: bool(socks.clear() or socks.extend(
-                p for p in root.glob("wayland-*")
-                if not p.name.endswith(".lock") and p.is_socket()) or socks),
-                "wayland socket", proc=server)
-            env["WAYLAND_DISPLAY"] = socks[0].name
+            socket = root / "wayland-0"
+            wait_for(socket.is_socket, "wayland socket", proc=server)
+            env["WAYLAND_DISPLAY"] = socket.name
 
             outer = sp.Popen(["foot", "-c", "/dev/null", "--app-id", "foot",
                               sys.executable, str(outer_py), tmp],
@@ -136,7 +140,7 @@ def run_test(dwl_bin, disabled):
             if disabled:
                 wait_for(lambda: shows_two_tiles(env), "two tiles (--disabled)", proc=server)
             else:
-                wait_for(lambda: fills_output(env),
+                wait_for(lambda: fills_output(env, child=True),
                          "swallow-child fills output (smart borders)", proc=server)
 
             (root / "stop_child").write_text("stop\n")
