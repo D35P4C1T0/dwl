@@ -4,7 +4,7 @@
 
 Port commit `5762028` targets wlroots 0.21.0-dev at `9c05a3a16c4d7fcd96845a0d396320e13e1f2c77`. See [README.md](README.md) for private prefix setup. The system wlroots 0.20 package alone cannot build this tree.
 
-Confirmed locally from a clean Git export at `41d2bf5` on CachyOS. Both builds completed and linked libwlroots-0.21.so from the private prefix. The XWayland build also linked libxcb-icccm. Earlier manual nested testing of the port mapped Foot, checked idle inhibitor destruction and exited cleanly. Actual X11 client coverage, headless automation on the port, sanitizer coverage, physical display behavior, and MangoWM benchmarks are pending.
+Confirmed locally from a clean Git export at `41d2bf5` on CachyOS. Both builds completed and linked libwlroots-0.21.so from the private prefix. The XWayland build also linked libxcb-icccm. Earlier manual nested testing of the port mapped Foot, checked idle inhibitor destruction and exited cleanly. See the L0 results below for subsequent coverage.
 
 ## Clean build check
 
@@ -39,3 +39,20 @@ Clean between variants. Make does not automatically rebuild when only command-li
 ## Evidence
 
 Include commands, commit, configuration, result, relevant logs, skipped checks and reasons. Use [PLAN.md](PLAN.md) for the comparison protocol. Never report a benchmark or integration pass from a prototype alone.
+
+## L0 client integration checks
+
+From the repository root, use a temporary export as above. The driver requires GNU timeout and tail, awk, wayland-info, Foot, Xwayland and xmessage. Nested mode needs a running Wayland parent. Run these commands inside the clean build subshell after changing to the export directory.
+
+```sh
+make -j4
+tests/integration/clients.sh native
+tests/integration/clients.sh nested
+make clean
+make -j4 XWAYLAND=-DXWAYLAND XLIBS='xcb xcb-icccm'
+tests/integration/clients.sh x11
+```
+
+On CachyOS at c1d3dde, both builds passed. Headless Pixman and nested Wayland each mapped and unmapped Foot. Headless XWayland mapped and unmapped xmessage on the DISPLAY supplied to the startup child. The driver checked the title and subsequent empty selection on the same output, reconnected with wayland-info, and required clean shutdown. X11 mode correctly failed with a native-only binary. Foot warned about missing xdg-toplevel-icon and xmessage about font charsets. These tests check lifecycle, not pixel correctness.
+
+The headless native case also passed with `CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer'`, `ASAN_OPTIONS=detect_leaks=0` and `UBSAN_OPTIONS=halt_on_error=1`. GCC warned about a possible null format at util.h:25. Leak detection, physical outputs and comparative benchmarks remain unverified.

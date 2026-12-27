@@ -2,16 +2,16 @@
 
 Lead-maintained. **Ready** means assignable once. Active means claimed. Review means a reachable commit was returned. Integrated means reproduced and accepted on develop. Planned cards need a write scope and acceptance tests from the lead before assignment.
 
-## Wave 0 — Ready in parallel
+## Wave 0 — Active
 
 | ID | Owner | Status | Deliverable | Branch / base / result |
 | --- | --- | --- | --- | --- |
-| L0 | Codex lead | Ready | Baseline verification and extraction boundaries | develop / port 5762028, plan 41d2bf5 |
-| A0 | Gemini A | Ready | Executable tag semantics | Unclaimed |
-| B0 | Gemini B | Ready | Renderer audit and timing prototype | Unclaimed |
-| C0 | Gemini C | Ready | Reproducible client smoke test | Unclaimed |
+| L0 | Codex lead | Active | Baseline verification and extraction boundaries | develop / port 5762028, plan 41d2bf5 |
+| A0 | Gemini A | Active | Executable tag semantics | task/A0 / c1d3dde |
+| B0 | Gemini B | Active | Renderer audit and timing prototype | task/B0 / c1d3dde |
+| C0 | Gemini C | Active | Reproducible client smoke test | task/C0 / c1d3dde |
 
-Use the local develop commit containing this board as the initial worker base. Record each exact SHA at launch. All three workers may read the entire tree. The following write scopes are disjoint.
+All four assignments started from local develop at `c1d3ddec6d6559650d7435c126be97bed1a9a86a`. All three workers may read the entire tree. The following write scopes are disjoint.
 
 ### L0 — Establish the integration baseline
 

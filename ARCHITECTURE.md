@@ -37,3 +37,14 @@ Proposed paths are future extraction boundaries. Wave 0 workers use only the pat
 ### Extraction sequence
 
 First establish the smoke test. Next extract a pure helper with no global wlroots dependencies, then tag policy and layout math. Add explicit internal interfaces before moving stateful listeners. Keep a single owner for each global during migration. Build every step with and without XWayland. Update distribution packaging when adding sources. Avoid wholesale renaming and feature changes inside extraction commits.
+
+## L0 dependency and lifetime map
+
+- Include order matters. `util.h` contains definitions as well as declarations. `dwl.c` declares local types, callbacks and globals before including `config.h`, whose tables take callback addresses. `client.h` and `ime.h` follow and use those definitions. New pure translation units should include none of these implementation headers. Keep the config tables and callback adapters in one translation unit until their linkage is explicit.
+- A managed map adds separate tiling and focus links. Unmap clears grabs and focus, removes links and monitor membership, destroys the foreign handle and capture/scene trees, and resets serials. The client can remap before final destruction. Invalidate saved focus references on unmap. Never attach policy state to retained scene buffers.
+- Unmap can leave a snapshot in the transaction's ghost array. Transaction application destroys those nodes, advances late serials, updates visibility and geometry, then recomputes pointer focus and idle inhibition. A visual transition needs separate ownership if it outlives this boundary.
+- Output destruction clears virtual pointer mappings, destroys the scene output before layer surfaces, and unlinks listeners. Do not retain Monitor pointers in history. At shutdown keep the existing listener, XWayland, client, helper, keyboard/IME, backend, timer, display and scene teardown ordering. Backend teardown must precede seat destruction and the scene must outlive monitor cleanup.
+
+### First extraction candidate
+
+After C0, move only the master width calculation from `tile` into a pure `int master_width(int width, int count, int nmaster, float mfact)` helper. For a nonempty layout preserve full width when count is at most nmaster, zero for no master and otherwise the existing float multiplication and roundf. Test odd widths, half pixels, and zero, equal and excess master counts. Leave filtering and resize calls in place. The next row depends on the height actually accepted by resize after size constraints. Precomputing every row would change behavior.

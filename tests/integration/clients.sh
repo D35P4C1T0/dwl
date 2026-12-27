@@ -1,0 +1,70 @@
+#!/bin/sh
+# Exercise the exact sockets exported by dwl to its startup command.
+set -eu
+case "${1-}" in
+native|x11) backend=headless ;;
+nested) backend=wayland ;;
+*) echo "usage: $0 native|nested|x11 [dwl-binary]" >&2; exit 2 ;;
+esac
+binary=${2:-./dwl}
+if [ "$backend" = wayland ]; then
+	case "${WAYLAND_DISPLAY:?missing parent Wayland socket}" in
+	/*) parent=$WAYLAND_DISPLAY ;;
+	*) parent=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;;
+	esac
+	[ -S "$parent" ]
+fi
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY
+dir=$(mktemp -d)
+pid=
+cleanup() {
+	result=$?
+	trap - EXIT HUP INT TERM
+	if [ -n "$pid" ]; then
+		kill -TERM "$pid" 2>/dev/null || :
+		timeout 5 tail --pid="$pid" -f /dev/null -s .05 || kill -KILL "$pid" 2>/dev/null || :
+		wait "$pid" || result=1
+	fi
+	if [ "$result" != 0 ]; then
+		cat "$dir/errors" "$dir/status" >&2 || :
+	fi
+	rm -rf "$dir"
+	exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+export XDG_RUNTIME_DIR="$dir"
+export WLR_BACKENDS="$backend" WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_WL_OUTPUTS=1
+if [ "$backend" = wayland ]; then export WAYLAND_DISPLAY="$parent"; fi
+"$binary" -s 'cd "$XDG_RUNTIME_DIR" || exit 1
+printf "%s\n" "$DISPLAY" >display
+printf "%s\n" "$WAYLAND_DISPLAY" >socket
+exec cat >status' >"$dir/out" 2>"$dir/errors" &
+pid=$!
+timeout 5 sh -c 'until test -s "$XDG_RUNTIME_DIR/socket"; do sleep .05; done'
+WAYLAND_DISPLAY=$(cat "$dir/socket")
+export WAYLAND_DISPLAY
+[ -S "$dir/$WAYLAND_DISPLAY" ]
+timeout 5 wayland-info >/dev/null
+if [ "$1" = x11 ]; then
+	DISPLAY=$(cat "$dir/display")
+	export DISPLAY
+	[ -n "$DISPLAY" ]
+	timeout 8 xmessage -title L0-X11 -timeout 1 L0
+	title=L0-X11
+else
+	timeout 8 foot -c /dev/null --title=L0-native sleep 1
+	title=L0-native
+fi
+# Require the client's title followed by an empty selection on the same output.
+tries=100
+until awk -v title="$title" '
+	$2 == "title" && $3 == title { output=$1 }
+	$1 == output && $2 == "title" && NF == 2 { closed=1 }
+	END { exit !closed }
+' "$dir/status"; do
+	tries=$((tries - 1))
+	[ "$tries" -gt 0 ] || exit 1
+	sleep .05
+done
+timeout 5 wayland-info >/dev/null
