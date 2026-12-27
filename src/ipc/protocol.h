@@ -11,12 +11,13 @@
 
 enum ipc_op {
 	IPC_CLIENTS, IPC_OUTPUTS, IPC_TAGS, IPC_BINDINGS, IPC_CAPABILITIES,
-	IPC_FOCUS, IPC_SWAP
+	IPC_FOCUS, IPC_SWAP, IPC_SUBSCRIBE, IPC_VIEW
 };
 struct ipc_request {
 	enum ipc_op op;
 	uint64_t id;
 	DwlDirection direction;
+	uint32_t mask;
 };
 
 int ipc_parse(const char *data, size_t len, struct ipc_request *out);

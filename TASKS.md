@@ -189,3 +189,14 @@ Original contract follows. Read src/ipc/protocol.h. Wire format one AF_UNIX SOCK
 - **B2r (reviewed)** Read-only integration review by Gemini B from task/B2a with git show 5eb2ab8. Check server lifetime, locking and directional dispatch. Report concrete correctness issues to the lead. No files or commits.
 
 L2a follow-up applied B2r findings. Guard both swap participants against visible children, report fullscreen denial separately, handle small kernel packet limits and clean up on startup pipe or fork failure. Added a focused parent regression to check-focus.
+
+## M2b — live status and tag selection
+
+All three workers use fresh task/A2b, task/B2b and task/C2b branches from this card commit in their existing isolated worktrees. No host connections. Test, commit and return a handoff.
+
+Wire contract extends v1. "v1 view OUTPUT_ID MASK" takes two positive decimal numbers, no leading zero, uint64_t id and uint32_t mask. Only selected enabled output and masks within TAGCOUNT allowed by compositor. Returns changed bool as for swap. "v1 subscribe" receives {"ok":true,"event":"ready"} then zero or more {"ok":true,"event":"state"} packets after settled changes. These are invalidations to requery, no payload. Coalescing allowed. Disconnect on lock, client data after subscribe, or backpressure. CLI prints and flushes each packet plus newline, waits indefinitely between events, exits nonzero on any error or unexpected EOF. One-shot commands unchanged.
+
+- **A2b (active)** Only src/ipc/parse.c and tests/ipc/test_parse.c. Extend strict parser and tests to cover subscribe and view. Update positional struct initializers, verify unchanged output on errors including mask. No compositor policy.
+- **B2b (active)** Only tests/ipc/watch.py. Standalone Python integration test taking ./dwl ./dwlctl arguments. Private Linux headless Pixman one output, stock config, no host env. Use raw seqpacket subscription, verify ready and event after view to tag 2, requery settled tags. Check out-of-range mask and wrong id rejected, no-op unchanged, extra input closes stream, idle subscription survives 1.5s, one-shots responsive. Bounded deadlines, cleanup. Compile-check locally. Lead runs against integrated binary. No other changes.
+- **C2b (active)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Extend CLI and private fake server tests per contract, help includes view and subscribe. Stream only for exact subscribe. Bound first reply, retain peer credential and packet validation. Test delayed second event, errors/EOF and flushed output.
+- **L2b (active)** Lead owns event loop and subscriber isolation, view dispatch, lock cleanup, packaging, integration and tests.
