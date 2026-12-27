@@ -256,7 +256,7 @@ run_lane "native" "
 	cd \"\$NATIVE_DIR\"
 	make -j'$JOBS'
 	ldd ./dwl | grep -F 'libwlroots-0.21'
-	make check check-input
+	make check check-input check-focus
 	make check-smoke-verify
 "
 
@@ -282,7 +282,7 @@ run_lane "sanitizer" "
 	ldd ./dwl | grep -F 'libasan'
 	ASAN_OPTIONS='detect_leaks=$DETECT_LEAKS:halt_on_error=1:abort_on_error=0' \
 	UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1' \
-		make check
+		make check check-focus
 "
 
 # --- Lane 4: Dist archive build check ---

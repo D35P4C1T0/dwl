@@ -68,6 +68,7 @@
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/types/wlr_xdg_dialog_v1.h>
 #include <wlr/util/log.h>
 #include <wlr/util/region.h>
 #include <xkbcommon/xkbcommon.h>
@@ -973,6 +974,21 @@ arrangelayers(Monitor *m)
 	}
 }
 
+static int
+exclusivekeyboard(void)
+{
+	struct wlr_surface *surface = seat->keyboard_state.focused_surface;
+	struct wlr_layer_surface_v1 *layer;
+	LayerSurface *l;
+
+	if (!surface || !(layer = wlr_layer_surface_v1_try_from_wlr_surface(
+			wlr_surface_get_root_surface(surface))))
+		return 0;
+	l = layer->data;
+	return l && l->mapped && layer->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP
+			&& layer->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
+}
+
 void
 axisnotify(struct wl_listener *listener, void *data)
 {
@@ -986,7 +1002,7 @@ axisnotify(struct wl_listener *listener, void *data)
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
-	if (!locked) {
+	if (!locked && !exclusivekeyboard()) {
 		if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL)
 			adir = event->delta > 0 ? AxisDown : AxisUp;
 		else
@@ -1103,9 +1119,9 @@ buttonpress(struct wl_listener *listener, void *data)
 	case WL_POINTER_BUTTON_STATE_PRESSED:
 		endresize();
 		cursor_mode = CurPressed;
-		selmon = xytomon(cursor->x, cursor->y);
-		if (locked)
+		if (locked || exclusivekeyboard())
 			break;
+		selmon = xytomon(cursor->x, cursor->y);
 
 		/* Change focus if the button was _pressed_ over a client
 		   or a layer surface with on-demand keyboard interactivity */
@@ -1964,6 +1980,7 @@ destroylayersurfacenotify(struct wl_listener *listener, void *data)
 	wlr_scene_node_destroy(&l->popups->node);
 	/* The wl_surface can outlive its role, e.g. with an idle inhibitor */
 	l->layer_surface->surface->data = NULL;
+	l->layer_surface->data = NULL;
 	free(l);
 }
 
@@ -2120,17 +2137,51 @@ dirtomon(enum wlr_direction dir)
 	return selmon;
 }
 
+/* A modal dialog blocks focus on its own parent.
+ * Resolve mapped children at use time so unmap and unset_modal take
+ * effect immediately without keeping a second focus stack. */
+static Client *
+modalchild(Client *parent)
+{
+	Client *c;
+	struct wlr_xdg_dialog_v1 *dialog;
+
+	wl_list_for_each(c, &fstack, flink) {
+		if (!VISIBLEON(c, parent->mon) || client_get_parent(c) != parent)
+			continue;
+#ifdef XWAYLAND
+		if (client_is_x11(c)) {
+			if (c->surface.xwayland->modal)
+				return c;
+			continue;
+		}
+#endif
+		dialog = wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(c->surface.xdg->toplevel);
+		if (dialog && dialog->modal)
+			return c;
+	}
+	return NULL;
+}
+
 void
 focusclient(Client *c, LayerSurface *l, int lift)
 {
 	struct wlr_surface *surface, *old = seat->keyboard_state.focused_surface;
-	int unused_lx, unused_ly, old_client_type;
-	Client *old_c = NULL;
-	LayerSurface *old_l = NULL;
+	Client *old_c = NULL, *child;
+	int depth;
 
-	if (locked)
+	if (locked || (exclusivekeyboard() && (!l || l->layer_surface->current.keyboard_interactive
+			!= ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)))
 		return;
 
+	if (c && !client_is_unmanaged(c)) {
+		/* Bound traversal even for malformed cyclic parent relationships. */
+		for (depth = 0; (child = modalchild(c)); depth++) {
+			if (depth >= 32)
+				return;
+			c = child;
+		}
+	}
 	if (c != focused_client)
 		endresize();
 	if (cursor_mode == CurTile && c != grabc)
@@ -2143,7 +2194,7 @@ focusclient(Client *c, LayerSurface *l, int lift)
 	if (c && client_surface(c) == old)
 		return;
 
-	if ((old_client_type = toplevel_from_wlr_surface(old, &old_c, &old_l)) == XDGShell) {
+	if (toplevel_from_wlr_surface(old, &old_c, NULL) == XDGShell) {
 		struct wlr_xdg_popup *popup, *tmp;
 		wl_list_for_each_safe(popup, tmp, &old_c->surface.xdg->popups, link)
 			wlr_xdg_popup_destroy(popup);
@@ -2156,22 +2207,9 @@ focusclient(Client *c, LayerSurface *l, int lift)
 		selmon = c->mon;
 		c->isurgent = 0;
 
-		/* Don't change border color if there is an exclusive focus or we are
-		 * handling a drag operation */
-		if (!(old_l && old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
-				&& !seat->drag)
+		if (!seat->drag)
 			client_set_border_color(c, focuscolor);
 	}
-
-	/* If an overlay is focused, don't focus or activate the client,
-	 * but only update its position in fstack to render its border with focuscolor
-	 * and focus it after the overlay is closed. */
-	if (!l && old && (!c || client_surface(c) != old)
-			&& old_client_type == LayerShell && wlr_scene_node_coords(
-				&old_l->scene->node, &unused_lx, &unused_ly)
-			&& old_l->layer_surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP
-			&& old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
-		return;
 
 	if (focused_client && focused_client != c && !(c && client_is_unmanaged(c))) {
 		struct wlr_surface *s = client_surface(focused_client);
@@ -2294,20 +2332,22 @@ focusstack(const Arg *arg)
 {
 	/* Focus the next or previous client (in tiling order) on selmon */
 	Client *c, *sel = focustop(selmon);
-	if (!sel || (sel->isfullscreen && !client_has_children(sel)))
+	Client *parent = sel ? client_get_parent(sel) : NULL;
+
+	if (!sel || sel->isfullscreen || (parent && parent->isfullscreen))
 		return;
 	if (arg->i > 0) {
 		wl_list_for_each(c, &sel->link, link) {
 			if (&c->link == &clients)
 				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(c, selmon))
+			if (VISIBLEON(c, selmon) && !modalchild(c))
 				break; /* found it */
 		}
 	} else {
 		wl_list_for_each_reverse(c, &sel->link, link) {
 			if (&c->link == &clients)
 				continue; /* wrap past the sentinel node */
-			if (VISIBLEON(c, selmon))
+			if (VISIBLEON(c, selmon) && !modalchild(c))
 				break; /* found it */
 		}
 	}
@@ -2469,9 +2509,8 @@ keypress(struct wl_listener *listener, void *data)
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
-	/* On _press_ if there is no active screen locker,
-	 * attempt to process a compositor keybinding. */
-	if (!locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+	/* Leave shortcuts with the active lock or exclusive keyboard layer. */
+	if (!locked && !exclusivekeyboard() && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		for (int i = 0; i < 2; i++) {
 			const Key *key = keybinding(group->mods, group->keysyms[i]);
 			if (key) {
@@ -2537,7 +2576,7 @@ keyrepeat(void *data)
 {
 	KeyboardGroup *group = data;
 	/* a vt switch takes the keyboard mid-press and the release never arrives */
-	if (locked || group->wlr_group->keyboard.repeat_info.rate <= 0
+	if (locked || exclusivekeyboard() || group->wlr_group->keyboard.repeat_info.rate <= 0
 			|| (session && !session->active))
 		return 0;
 
@@ -2843,7 +2882,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 		/* Update selmon (even while dragging a window) */
-		if (sloppyfocus && cursor_mode != CurTile)
+		if (sloppyfocus && cursor_mode != CurTile && !locked && !exclusivekeyboard())
 			selmon = xytomon(cursor->x, cursor->y);
 	}
 
@@ -3664,6 +3703,7 @@ setup(void)
 	wl_array_init(&offmons);
 
 	xdg_shell = wlr_xdg_shell_create(dpy, 6);
+	wlr_xdg_wm_dialog_v1_create(dpy, 1);
 	wl_signal_add(&xdg_shell->events.new_toplevel, &new_xdg_toplevel);
 	wl_signal_add(&xdg_shell->events.new_popup, &new_xdg_popup);
 

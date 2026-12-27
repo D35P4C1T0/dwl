@@ -21,7 +21,7 @@ HEADERS = src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/
 
 all: dwl
 
-.PHONY: check check-swallow check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
+.PHONY: check check-focus check-swallow check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
 check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
@@ -57,6 +57,8 @@ check-windows: dwl
 	./tests/windows/actions.sh ./dwl
 check-outputs:
 	./tests/outputs/m1-exit.sh
+check-focus: dwl
+	python3 tests/focus/check.py ./dwl
 check-pointer: dwl
 	python3 tests/pointer/check.py ./dwl
 check-input: dwl

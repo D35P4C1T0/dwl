@@ -3,6 +3,7 @@
  * See LICENSE file for copyright and license details.
  */
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "xdg-shell-client-protocol.h"
@@ -101,7 +102,9 @@ create_child(void)
 	xdg_toplevel_set_title(child.toplevel, "focus-dialog");
 	xdg_toplevel_set_parent(child.toplevel, parent.toplevel);
 
-	if (wm_dialog) {
+	if (!getenv("TEST_NONMODAL")) {
+		if (!wm_dialog)
+			fail("missing xdg_wm_dialog_v1");
 		child_dialog = xdg_wm_dialog_v1_get_xdg_dialog(wm_dialog, child.toplevel);
 		if (!child_dialog)
 			fail("failed to create xdg_dialog_v1");
