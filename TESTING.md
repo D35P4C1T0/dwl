@@ -91,3 +91,18 @@ to 308/386 pixels. Alt+backslash restored equal heights. Alt+Ctrl+Left
 moved the scratch terminal 32 pixels, adding Shift shrank it by 32, and
 Alt+Ctrl+C centered it. This check did not cover output removal, session
 locking or transient dialogs on another output.
+
+### M1 interactive tiling
+
+Run `make check-pointer` with shipped defaults, Foot, grim and Python 3.
+It compiles a private virtual input client, starts a headless 1280×720
+Pixman session and samples a horizontal line in captured frames. The test
+checks lone and paired borders, a 100-pixel split adjustment, the blue
+drop preview, cancellation on pointer disconnect, and a completed swap
+with focus on the original window. It uses no desktop input.
+
+At ecf0338 this passed on native and ASan/UBSan builds, and all four
+matrix lanes passed with strict leak detection. A separate three-window
+check measured a centered master growing from 786 to 886 interior pixels
+after dragging 50 pixels outward on the left. Physical hotplug, simultaneous
+input devices, session lock and multiple outputs remain unverified here.

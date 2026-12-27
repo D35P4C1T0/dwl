@@ -86,6 +86,8 @@ tags has its own profile. Alt+Tab restores the previous view.
 | Alt + Ctrl + arrow | Move a floating window by 32 logical pixels |
 | Alt + Ctrl + Shift + arrow | Resize a floating window by 32 logical pixels |
 | Alt + Ctrl + C | Center a floating window |
+| Alt + Ctrl + left drag | Swap with the highlighted tile on the same output |
+| Alt + Ctrl + right drag | Adjust the master split horizontally |
 | Alt + comma or period | Switch monitors |
 
 These extra layout shortcuts yield to existing bindings in `keys[]`.
@@ -113,7 +115,15 @@ binding inside it.
 ```
 
 The defaults are 6 logical pixels between tiles and 8 around them.
-A single tiled client gets no margin. Set `INNER_GAP`, `OUTER_GAP`,
+A single tiled client gets no margin or border. Floating windows retain
+their borders. Set `SMART_BORDERS` to 0 to keep borders on lone tiles.
+
+Start a split drag inside a tile. In centered mode, drag toward the nearest
+outer edge to widen the master. The starting half of the output picks the
+divider. Releasing a swap over a gap or another output cancels it. Alt
+without Ctrl retains the original floating move and resize gestures.
+
+Set `INNER_GAP`, `OUTER_GAP`,
 `SMART_GAPS`, and `DIRECTION_WRAP` in `config.h` to customize this.
 `DIM_INACTIVE` sets the black overlay opacity from `0.0f` (off) to
 `1.0f` (opaque). The default is `0.15f`. Fullscreen clients stay undimmed.

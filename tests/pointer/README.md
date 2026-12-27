@@ -70,3 +70,8 @@ Options:
 - `--extent WxH`: Absolute coordinate frame; default `1280x720`.
 - `--steps N`: Motion interpolation steps from start to end; default `4`.
 - `--timeout-ms MS`: Per-roundtrip timeout in milliseconds; default `5000`.
+
+Run `make check-pointer` from the repository root for the integrated headless
+test. It requires Python 3, Foot and grim. The helper's `--wait-release`
+option prints `VPTR_HELD` after the last motion and waits for a byte on
+stdin before releasing. The timeout also applies to this wait.

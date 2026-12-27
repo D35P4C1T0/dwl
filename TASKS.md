@@ -114,11 +114,17 @@ in 714e2cd and integrated the three helpers in 49f5317. All three workers
 are available. M1 still needs multi-output exit tests, smart borders,
 split adjustment, drag previews and the remaining window actions in PLAN.md.
 
-## M1 interactive tiling
+## M1 interactive tiling (integrated)
 
 Existing worker worktrees, branches task/A1d, task/B1d, task/C1d from this card commit. No shared wiring by workers.
 
-- **L1d (active)** Lead owns smart borders, pointer split and drag-to-swap integration, build, bindings and end-to-end testing.
-- **A1d (active)** Only src/layouts/split.[ch] and tests/split/test_split.c. Pure C function float split_ratio(float initial, double start_x, double current_x, int available_width, int centered, int left_edge) for horizontal drag from either edge of a centered master (double signed delta, reverse for left), ordinary master right divider (single delta). Clamp to 0.1f..0.9f, reject invalid inputs safely. Strict standalone tests, no wlroots.
-- **B1d (active)** Only src/render/preview.[ch] and tests/preview/test_preview.c. Minimal reusable input-transparent scene overlay for tile drop target, reuse dim.[ch] if possible. Caller owns state, parent dedicated scene tree above clients below lock. Provide init, show at absolute x/y/width/height, hide, finish, safe failure, standalone test for picking, movement, hiding and cleanup with pinned wlroots. No compositor wiring.
-- **C1d (active)** Only tests/pointer/ and protocols/wlr-virtual-pointer-unstable-v1.xml from /tmp/tmp.TfhcQGIDhm/wlr/protocol/ (credit provenance). Build a small test client using virtual keyboard + virtual pointer for one Alt+Ctrl+left or right drag between absolute coordinates in 1280x720. Require explicit private test socket, never host. Use tests/input/vkb-send.c as reference. Provide build/run instructions. Verify on private headless base compositor, new bindings not present yet. No server harness needed.
+- **L1d (integrated)** Lead owns smart borders, pointer split and drag-to-swap integration, build, bindings and end-to-end testing.
+- **A1d (integrated)** Only src/layouts/split.[ch] and tests/split/test_split.c. Pure C function float split_ratio(float initial, double start_x, double current_x, int available_width, int centered, int left_edge) for horizontal drag from either edge of a centered master (double signed delta, reverse for left), ordinary master right divider (single delta). Clamp to 0.1f..0.9f, reject invalid inputs safely. Strict standalone tests, no wlroots.
+- **B1d (integrated)** Only src/render/preview.[ch] and tests/preview/test_preview.c. Minimal reusable input-transparent scene overlay for tile drop target, reuse dim.[ch] if possible. Caller owns state, parent dedicated scene tree above clients below lock. Provide init, show at absolute x/y/width/height, hide, finish, safe failure, standalone test for picking, movement, hiding and cleanup with pinned wlroots. No compositor wiring.
+- **C1d (integrated)** Only tests/pointer/ and protocols/wlr-virtual-pointer-unstable-v1.xml from /tmp/tmp.TfhcQGIDhm/wlr/protocol/ (credit provenance). Build a small test client using virtual keyboard + virtual pointer for one Alt+Ctrl+left or right drag between absolute coordinates in 1280x720. Require explicit private test socket, never host. Use tests/input/vkb-send.c as reference. Provide build/run instructions. Verify on private headless base compositor, new bindings not present yet. No server harness needed.
+
+All three workers started from 163548a. A1d 2b36ac7 landed as c735b08,
+B1d 4fad721 as 22ea674 and C1d 9bf90f0 as c5b4a47. L1d added smart borders
+in 445fa57, pointer integration in e135a63 and disconnect cancellation in
+ecf0338. All workers are available. M1 still needs its two-output exit
+scenario, keyboard resize mode, remaining window actions and precedence tests.

@@ -48,8 +48,9 @@ Each milestone should leave a usable compositor. Ship features in small changes 
 
 ### M1 — Make everyday tiling predictable
 
-- [ ] Give each output independent settings per tag for layout pair, active layout, master ratio/count, gaps, and last focus. Add smart gaps and borders, centered master, and adjustable stack weights.
-- [ ] Implement directional focus and swap with deterministic geometry scoring, explicit monitor crossing, and configurable wrapping. Add keyboard resize mode, pointer adjustment of splits, and a drop preview for tiled drag and drop.
+- [x] Give each output independent settings per tag for layout pair, active layout, master ratio/count, gaps, and last focus. Add smart gaps and borders, centered master, and adjustable stack weights.
+- [x] Implement directional focus and swap with deterministic geometry scoring, explicit monitor crossing, and configurable wrapping. Add pointer adjustment of splits and a drop preview for tiled drag and drop.
+- [ ] Add keyboard resize mode.
 - [ ] Add named scratchpads, run-or-raise, sticky picture-in-picture, always-on-top, minimize, maximize, and optional terminal swallowing. Keep scratchpads outside the public tag mask. Restore prior focus and geometry on dismissal.
 - [ ] Define fullscreen, modal dialog, lock, and exclusive layer precedence. A scratchpad or focus shortcut must never cross the lock surface.
 
