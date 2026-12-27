@@ -164,3 +164,23 @@ and strict sanitizer builds. The pointer, window, swallowing, keyboard and
 two-output scratchpad suites also passed. The two-output run covered the
 31-tag exit scenario. Physical hotplug, mixed scales, X11-specific modal
 hints and real desktop lockers remain outside these headless checks.
+
+## M2 control interface
+
+Run `make check-unit check-ipc check-focus` with shipped defaults on Linux.
+The integration test needs Python 3, foot, wayland-scanner and the same
+Wayland client and xkbcommon development files as the keyboard tests.
+It starts a private headless compositor and checks every query, socket
+permissions, malformed packets, peer expiry, window titles, incorrect and
+expired IDs, keyboard/IPC swap equivalence, directional focus and cleanup.
+The focus suite checks denial under an exclusive overlay, session lock and
+locker crash. No host display or input is used.
+
+At 5eb2ab8 the native, XWayland, strict sanitizer and distribution lanes
+passed. The native and sanitizer lanes run the IPC and focus checks.
+Clean worker exports passed 125 parser, 271 writer and 42 CLI checks with
+ASan and UBSan. The window, pointer, swallowing and two-output 31-tag tests
+passed separately, as did a temporary DESTDIR install and uninstall.
+Additional manual checks in private headless sessions verified stale socket
+recovery, refusal to replace regular files and symlinks, preservation of a
+replacement file during shutdown, and clean exit with 16 idle peers.

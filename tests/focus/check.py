@@ -33,13 +33,17 @@ def build():
                 "-I", root, *files, *flags, "-o", root / role], check=True)
 
 
-def denied(request, reason):
+def query(request):
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
         peer.settimeout(3)
         peer.connect(str(root / "dwl-wayland-0.sock"))
         peer.send(b"v1 " + request)
-        check(json.loads(peer.recv(65536)) == {"ok": False, "error": reason},
-              f"unexpected IPC access for {request}")
+        return json.loads(peer.recv(65536))
+
+
+def denied(request, reason):
+    check(query(request) == {"ok": False, "error": reason},
+          f"unexpected IPC access for {request}")
 
 
 def press(*keys):
@@ -92,6 +96,9 @@ def exercise():
     ordinary = start("dialog", TEST_NONMODAL="1")
     press("alt+j")
     check(report(ordinary) == (0, 1, 0), "nonmodal transient blocked its parent")
+    parent = next(c for c in query(b"clients")["clients"] if c["focused"])
+    check(parent["app_id"] == "focus-parent", "expected focused parent")
+    denied(f"swap {parent['id']} right".encode(), "blocked")
     finish(ordinary)
     dialog = start("dialog")
     press("alt+j", "alt+s", "alt+a", "1")

@@ -65,7 +65,10 @@ receive(int fd, uint32_t mask, void *data)
 		json_printf(&j, "{\"ok\":false,\"error\":\"reply_too_large\"}");
 	}
 	/* SOCK_SEQPACKET sends atomically. Never queue data for a stalled reader. */
-	send(fd, reply, j.len, MSG_NOSIGNAL);
+	if (send(fd, reply, j.len, MSG_NOSIGNAL) < 0 && errno == EMSGSIZE) {
+		static const char error[] = "{\"ok\":false,\"error\":\"reply_too_large\"}";
+		send(fd, error, sizeof(error) - 1, MSG_NOSIGNAL);
+	}
 	return drop(data);
 }
 
@@ -112,6 +115,7 @@ ipc_stop(void)
 	server = -1;
 	if (!lstat(address.sun_path, &st) && st.st_dev == bound.st_dev && st.st_ino == bound.st_ino)
 		unlink(address.sun_path);
+	bound = (struct stat){0};
 }
 
 int

@@ -2253,35 +2253,12 @@ clientrect(Client *c)
 	return (DwlRect){ c->geom.x, c->geom.y, c->geom.width, c->geom.height };
 }
 
-static Client *
-neighbor(DwlDirection dir, int swap)
-{
-	Client *c, *sel = focused_client;
-	DwlDirSearch search;
-	uint64_t id;
-
-	if (!dwl_dir_search_init(&search, dir, sel->id, clientrect(sel), DIRECTION_WRAP))
-		return NULL;
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, selmon))
-			continue;
-		if (c->isfullscreen)
-			return NULL;
-		if (!swap || !c->isfloating)
-			dwl_dir_search_consider(&search, c->id, clientrect(c));
-	}
-	if (dwl_dir_search_finish(&search, &id)) {
-		wl_list_for_each(c, &clients, link)
-			if (c->id == id)
-				return c;
-	}
-	return NULL;
-}
-
 static ActionResult
 dispatchdirection(DirectionAction action)
 {
-	Client *target, *sel = focused_client;
+	Client *c, *target = NULL, *sel = focused_client;
+	DwlDirSearch search;
+	uint64_t id;
 	int swap = action.kind == ActionSwap;
 
 	if (locked || exclusivekeyboard() || grabc || seat->drag || resize_owner
@@ -2293,11 +2270,31 @@ dispatchdirection(DirectionAction action)
 		return ActionInvalidTarget;
 	if (sel->isfullscreen || client_get_parent(sel)
 			|| seat->keyboard_state.focused_surface != client_surface(sel)
-			|| (swap && (sel->isfloating || (layout(selmon)->arrange != tile
+			|| (swap && (!windowaction(sel) || sel->isfloating || (layout(selmon)->arrange != tile
 				&& layout(selmon)->arrange != centeredmaster))))
 		return ActionBlocked;
-	if (!(target = neighbor(action.direction, swap)))
+	if (!dwl_dir_search_init(&search, action.direction, sel->id, clientrect(sel), DIRECTION_WRAP))
+		return ActionInvalidTarget;
+	wl_list_for_each(c, &clients, link) {
+		if (!VISIBLEON(c, selmon))
+			continue;
+		if (c->isfullscreen)
+			return ActionBlocked;
+		if (!swap || !c->isfloating)
+			dwl_dir_search_consider(&search, c->id, clientrect(c));
+	}
+	if (!dwl_dir_search_finish(&search, &id))
 		return ActionUnchanged;
+	wl_list_for_each(c, &clients, link) {
+		if (c->id == id) {
+			target = c;
+			break;
+		}
+	}
+	if (!target)
+		return ActionInvalidTarget;
+	if (swap && !windowaction(target))
+		return ActionBlocked;
 	if (swap)
 		swaptiles(target);
 	else
@@ -3396,10 +3393,14 @@ run(char *startup_cmd)
 	/* Now that the socket exists and the backend is started, run the startup command */
 	if (startup_cmd) {
 		int piperw[2];
-		if (pipe(piperw) < 0)
+		if (pipe(piperw) < 0) {
+			ipc_stop();
 			die("startup: pipe:");
-		if ((child_pid = fork()) < 0)
+		}
+		if ((child_pid = fork()) < 0) {
+			ipc_stop();
 			die("startup: fork:");
+		}
 		if (child_pid == 0) {
 			setsid();
 			dup2(piperw[0], STDIN_FILENO);
