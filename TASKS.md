@@ -87,3 +87,12 @@ These are scheduling groups. [PLAN.md](PLAN.md) defines feature acceptance. The 
 | 4 | L4 persistent sessions and monitor recovery | A4 projects and rules | B4 privacy, gaming and performance | C4 session integration, benchmarks and migration |
 
 Require stable IDs before history or IPC, committed geometry before moving previews, and a capture policy before caching thumbnails. Assign a separate reviewer for risky rendering, locking, input and IPC changes.
+
+## Wave 1 follow-up — M1
+
+Use the existing dedicated worker worktrees with fresh branches task/A1b, task/B1b and task/C1b from the commit adding this section. Lead owns all production wiring and root Makefile. Keep each contribution small.
+
+- **L1b (active)** Own per-output tag profiles, remembered focus, smart inner and outer gaps, bindings, integration and tests. Preserve local config.h.
+- **A1b (active)** Write only src/layouts/direction.[ch] and tests/direction/. Implement deterministic four-way geometric neighbor selection in pure C. Use a streaming best-candidate API so the caller can iterate clients once without allocation. Prefer orthogonal overlap, then edge distance and center alignment with stable ID tie-break. Provide optional wrap fallback and strict standalone tests for overlap, ties, extreme coordinates and wrap. Caller filters visibility, output and fullscreen.
+- **B1b (active)** Write only src/render/dim.[ch] and tests/dim/. Implement a small plain wlroots 0.21 input-transparent dim overlay helper for the client interior. Verify actual wlr_scene_node_at hit passthrough with a standalone test, including underlying surface or buffer, resize, disable and destruction. No scene scans or toggling nodes for every mouse event. If rectangles block picking use an input-rejecting single-pixel scene buffer or propose a proven alternative. Document lifetime and capture limitations. No compositor wiring.
+- **C1b (active)** Write only tests/input/ and protocols/virtual-keyboard-unstable-v1.xml (preserve license and provenance). Create a concise repeatable headless virtual keyboard integration test accepting an explicit binary. Assert stock Alt+2, Alt+Ctrl+3, Alt+0, Alt+Tab twice, Alt+1 yields masks 2,6,511,6,511,1. Support an optional extra check for the lead's new profiles via --profiles: Alt+m on tag 1, Alt+2 sees tile, Alt+1 sees monocle, Alt+t resets. Stock baseline cannot pass that optional check yet. Use private sockets, timeouts, cleanup. No host input. Pinned protocol XML available at /tmp/tmp.TfhcQGIDhm/wlr/protocol/virtual-keyboard-unstable-v1.xml.
