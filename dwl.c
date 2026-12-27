@@ -186,7 +186,7 @@ typedef struct {
 	struct wl_listener move;
 	struct wl_listener unmap;
 	struct wl_listener destroy;
-	struct wl_listener set_title;
+	struct wl_listener set_title, set_app_id;
 	struct wl_listener fullscreen;
 	struct wl_listener set_decoration_mode;
 	struct wl_listener destroy_decoration;
@@ -457,6 +457,7 @@ static void runorraise(const Arg *arg);
 static void toggleontop(const Arg *arg);
 static void togglescratch(const Arg *arg);
 static void toggletag(const Arg *arg);
+static ActionResult changeview(uint32_t mask, int toggle);
 static void toggleview(const Arg *arg);
 static void transactionapply(void);
 static void transactioncheck(void *data);
@@ -467,6 +468,8 @@ static void unlocksession(struct wl_listener *listener, void *data);
 static void unmaplayersurfacenotify(struct wl_listener *listener, void *data);
 static void unmapnotify(struct wl_listener *listener, void *data);
 static void updatemons(struct wl_listener *listener, void *data);
+static void schedulestatus(void);
+static void updateappid(struct wl_listener *listener, void *data);
 static void updatetitle(struct wl_listener *listener, void *data);
 static void urgent(struct wl_listener *listener, void *data);
 static void view(const Arg *arg);
@@ -549,7 +552,7 @@ static int consumed[KEY_MAX + 1];
 /* Transactions: the scene graph is updated only once all visible clients have
  * committed buffers with their new size, or after TRANSACTION_TIMEOUT ms */
 #define TRANSACTION_TIMEOUT 100
-static struct wl_event_source *transaction_idle;
+static struct wl_event_source *transaction_idle, *status_idle;
 static struct wl_event_source *transaction_timer;
 static int transaction_waiting;
 static struct wl_array ghosts; /* struct wlr_scene_node *, unmapped clients */
@@ -1097,6 +1100,17 @@ begintiledrag(Client *c, struct wlr_pointer_button_event *event)
 	return 1;
 }
 
+static void
+selectpointermon(void)
+{
+	Monitor *m = xytomon(cursor->x, cursor->y);
+
+	if (m != selmon) {
+		selmon = m;
+		schedulestatus();
+	}
+}
+
 void
 buttonpress(struct wl_listener *listener, void *data)
 {
@@ -1122,7 +1136,7 @@ buttonpress(struct wl_listener *listener, void *data)
 		cursor_mode = CurPressed;
 		if (locked || exclusivekeyboard())
 			break;
-		selmon = xytomon(cursor->x, cursor->y);
+		selectpointermon();
 
 		/* Change focus if the button was _pressed_ over a client
 		   or a layer surface with on-demand keyboard interactivity */
@@ -1154,7 +1168,7 @@ buttonpress(struct wl_listener *listener, void *data)
 			wlr_seat_pointer_clear_focus(seat);
 			motionnotify(0, NULL, 0, 0, 0, 0);
 			/* Drop the window off on its new monitor */
-			selmon = xytomon(cursor->x, cursor->y);
+			selectpointermon();
 			setmon(grabc, selmon, 0);
 			grabc = NULL;
 			return;
@@ -1234,6 +1248,8 @@ cleanup(void)
 	char **name;
 
 	ipc_stop();
+	if (status_idle)
+		wl_event_source_remove(status_idle);
 	canceltiledrag();
 	render_preview_finish(&preview);
 	cleanuplisteners();
@@ -1800,6 +1816,7 @@ createnotify(struct wl_listener *listener, void *data)
 	LISTEN(&toplevel->events.request_minimize, &c->minimize, minimizenotify);
 	LISTEN(&toplevel->events.request_maximize, &c->maximize, maximizenotify);
 	LISTEN(&toplevel->events.request_move, &c->move, requestmove);
+	LISTEN(&toplevel->events.set_app_id, &c->set_app_id, updateappid);
 	LISTEN(&toplevel->events.set_title, &c->set_title, updatetitle);
 }
 
@@ -2053,6 +2070,7 @@ destroynotify(struct wl_listener *listener, void *data)
 	/* Called when the xdg_toplevel is destroyed. */
 	Client *c = wl_container_of(listener, c, destroy);
 	wl_list_remove(&c->destroy.link);
+	wl_list_remove(&c->set_app_id.link);
 	wl_list_remove(&c->set_title.link);
 	wl_list_remove(&c->fullscreen.link);
 #ifdef XWAYLAND
@@ -2344,6 +2362,7 @@ focusmon(const Arg *arg)
 		do /* don't switch to disabled mons */
 			selmon = dirtomon(arg->i);
 		while (!selmon->wlr_output->enabled && i++ < nmons);
+		schedulestatus();
 	}
 	focusclient(focustop(selmon), NULL, 1);
 }
@@ -2645,6 +2664,7 @@ locksession(struct wl_listener *listener, void *data)
 	lock->scene = wlr_scene_tree_create(layers[LyrBlock]);
 	cur_lock = lock->lock = session_lock;
 	locked = 1;
+	ipc_disconnect();
 
 	/* Cancel any interactive move/resize and take the pointer focus away
 	 * from the clients below the lock screen */
@@ -2904,7 +2924,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 
 		/* Update selmon (even while dragging a window) */
 		if (sloppyfocus && cursor_mode != CurTile && !locked && !exclusivekeyboard())
-			selmon = xytomon(cursor->x, cursor->y);
+			selectpointermon();
 	}
 
 	/* Update drag icon's position */
@@ -3166,12 +3186,30 @@ pointerfocus(Client *c, LayerSurface *l, struct wlr_surface *surface, double sx,
 	wlr_seat_pointer_notify_motion(seat, time, sx, sy);
 }
 
+static void
+publishstatus(void *data)
+{
+	status_idle = NULL;
+	/* transactionapply schedules another idle after the last configure. */
+	if (!locked && !transaction_idle && !transaction_waiting)
+		ipc_publish();
+}
+
+static void
+schedulestatus(void)
+{
+	if (!locked && !status_idle && ipc_subscribed())
+		status_idle = wl_event_loop_add_idle(event_loop, publishstatus, NULL);
+}
+
 void
 printstatus(void)
 {
 	Monitor *m = NULL;
 	Client *c;
 	uint32_t occ, urg, sel;
+
+	schedulestatus();
 
 	wl_list_for_each(m, &mons, link) {
 		occ = urg = 0;
@@ -3425,7 +3463,7 @@ run(char *startup_cmd)
 
 	/* At this point the outputs are initialized, choose initial selmon based on
 	 * cursor position, and set default cursor image */
-	selmon = xytomon(cursor->x, cursor->y);
+	selectpointermon();
 
 	/* TODO hack to get cursor to display in its initial location (100, 100)
 	 * instead of (0, 0) and then jumping. Still may not be fully
@@ -4409,7 +4447,7 @@ toggletag(const Arg *arg)
 	printstatus();
 }
 
-static void
+static ActionResult
 changeview(uint32_t mask, int toggle)
 {
 	Monitor *m = selmon;
@@ -4418,7 +4456,7 @@ changeview(uint32_t mask, int toggle)
 	DwlTagViewResult result;
 
 	if (!m || locked)
-		return;
+		return ActionBlocked;
 	old = profile(m);
 	if (toggle)
 		result = dwl_tag_views_toggle(&m->views, mask);
@@ -4426,7 +4464,7 @@ changeview(uint32_t mask, int toggle)
 		result = mask ? dwl_tag_views_select(&m->views, mask)
 				: dwl_tag_views_previous(&m->views);
 	if (result != DWL_TAG_VIEW_CHANGED)
-		return;
+		return result == DWL_TAG_VIEW_UNCHANGED ? ActionUnchanged : ActionInvalidTarget;
 
 	if (focused_client && focused_client->mon == m && !focused_client->scratch)
 		old->focus_id = focused_client->id;
@@ -4447,6 +4485,7 @@ changeview(uint32_t mask, int toggle)
 	focusclient(target, NULL, 1);
 	arrange(m);
 	printstatus();
+	return ActionChanged;
 }
 
 void
@@ -4489,6 +4528,7 @@ transactionapply(void)
 
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	checkidleinhibitor(NULL);
+	schedulestatus();
 }
 
 void
@@ -4774,12 +4814,24 @@ updatemons(struct wl_listener *listener, void *data)
 	wlr_cursor_move(cursor, NULL, 0, 0);
 
 	wlr_output_manager_v1_set_configuration(output_mgr, config);
+	schedulestatus();
+}
+
+static void
+updateappid(struct wl_listener *listener, void *data)
+{
+	Client *c = wl_container_of(listener, c, set_app_id);
+
+	if (c->id)
+		schedulestatus();
 }
 
 void
 updatetitle(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, set_title);
+
+	schedulestatus();
 	if (c == focustop(c->mon))
 		printstatus();
 
@@ -5000,6 +5052,7 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	LISTEN(&xsurface->events.request_fullscreen, &c->fullscreen, fullscreennotify);
 	LISTEN(&xsurface->events.set_geometry, &c->set_geometry, setgeometryx11);
 	LISTEN(&xsurface->events.set_hints, &c->set_hints, sethints);
+	LISTEN(&xsurface->events.set_class, &c->set_app_id, updateappid);
 	LISTEN(&xsurface->events.set_title, &c->set_title, updatetitle);
 }
 

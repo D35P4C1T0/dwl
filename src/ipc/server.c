@@ -1,4 +1,4 @@
-/* One request and one bounded reply per connection on the Wayland event loop. */
+/* One request per connection on the Wayland event loop. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdio.h>
@@ -12,10 +12,10 @@
 #include "json.h"
 
 #ifdef __linux__
-enum { MAX_PEERS = 16, DEADLINE_MS = 1500 };
+enum { MAX_PEERS = 16, MAX_STREAMS = 8, DEADLINE_MS = 1500 };
 
 struct peer {
-	int fd;
+	int fd, subscribed;
 	struct wl_event_source *read, *timer;
 };
 
@@ -26,6 +26,7 @@ static IpcHandler handler;
 static struct sockaddr_un address = { .sun_family = AF_UNIX };
 static struct stat bound;
 static int server = -1;
+static int streams;
 
 static int
 drop(void *data)
@@ -36,9 +37,39 @@ drop(void *data)
 		wl_event_source_remove(p->read);
 	if (p->timer)
 		wl_event_source_remove(p->timer);
+	if (p->subscribed)
+		streams--;
 	close(p->fd);
 	*p = (struct peer){0};
 	return 0;
+}
+
+int
+ipc_subscribed(void)
+{
+	return streams != 0;
+}
+
+void
+ipc_disconnect(void)
+{
+	struct peer *p;
+
+	for (p = peers; p < peers + MAX_PEERS; p++)
+		if (p->subscribed)
+			drop(p);
+}
+
+void
+ipc_publish(void)
+{
+	static const char state[] = "{\"ok\":true,\"event\":\"state\"}";
+	struct peer *p;
+
+	/* No userspace queue. A full socket costs the subscriber its stream. */
+	for (p = peers; p < peers + MAX_PEERS; p++)
+		if (p->subscribed && send(p->fd, state, sizeof(state) - 1, MSG_NOSIGNAL) < 0)
+			drop(p);
 }
 
 static int
@@ -49,6 +80,12 @@ receive(int fd, uint32_t mask, void *data)
 	struct ipc_request req;
 	struct json j;
 	ssize_t n;
+	struct peer *p = data;
+	int limit = 8192;
+
+	/* Any extra data, hangup or error terminates a read-only stream. */
+	if (p->subscribed)
+		return drop(p);
 
 	n = recv(fd, packet, sizeof(packet), MSG_TRUNC);
 	if (n < 0 && (errno == EAGAIN || errno == EINTR))
@@ -58,8 +95,22 @@ receive(int fd, uint32_t mask, void *data)
 	json_init(&j, reply, sizeof(reply));
 	if (n > IPC_REQUEST_MAX || !ipc_parse(packet, (size_t)n, &req))
 		json_printf(&j, "{\"ok\":false,\"error\":\"invalid_request\"}");
-	else
-		handler(&req, &j);
+	else if (handler(&req, &j)) {
+		static const char ready[] = "{\"ok\":true,\"event\":\"ready\"}";
+
+		if (streams >= MAX_STREAMS) {
+			json_printf(&j, "{\"ok\":false,\"error\":\"busy\"}");
+		} else {
+			if (setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &limit, sizeof(limit))
+					|| send(fd, ready, sizeof(ready) - 1, MSG_NOSIGNAL) < 0)
+				return drop(p);
+			wl_event_source_remove(p->timer);
+			p->timer = NULL;
+			p->subscribed = 1;
+			streams++;
+			return 0;
+		}
+	}
 	if (j.failed) {
 		json_init(&j, reply, sizeof(reply));
 		json_printf(&j, "{\"ok\":false,\"error\":\"reply_too_large\"}");
@@ -162,6 +213,22 @@ ipc_start(struct wl_event_loop *loop, const char *display, IpcHandler handle)
 	return 1;
 }
 #else
+int
+ipc_subscribed(void)
+{
+	return 0;
+}
+
+void
+ipc_publish(void)
+{
+}
+
+void
+ipc_disconnect(void)
+{
+}
+
 int
 ipc_start(struct wl_event_loop *loop, const char *display, IpcHandler handle)
 {

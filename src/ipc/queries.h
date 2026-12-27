@@ -77,7 +77,19 @@ writebox(struct json *j, struct wlr_box b)
 	json_printf(j, "{\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}", b.x, b.y, b.width, b.height);
 }
 
-static void
+static ActionResult
+controlview(const struct ipc_request *request)
+{
+	if (!selmon || !selmon->wlr_output->enabled || selmon->id != request->id
+			|| !request->mask || (request->mask & ~selmon->views.tag_mask))
+		return ActionInvalidTarget;
+	if (exclusivekeyboard() || grabc || seat->drag || resize_owner
+			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat))
+		return ActionBlocked;
+	return changeview(request->mask, 0);
+}
+
+static int
 controlrequest(const struct ipc_request *request, struct json *j)
 {
 	Client *c;
@@ -88,22 +100,27 @@ controlrequest(const struct ipc_request *request, struct json *j)
 
 	if (request->op == IPC_CAPABILITIES) {
 		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
-				"\"tags\",\"bindings\",\"capabilities\"],\"actions\":[\"focus\",\"swap\"]}");
-		return;
+				"\"tags\",\"bindings\",\"capabilities\"],\"actions\":[\"focus\",\"swap\",\"view\"],\"events\":[\"state\"]}");
+		return 0;
 	}
 	if (locked) {
 		json_printf(j, "{\"ok\":false,\"error\":\"locked\"}");
-		return;
+		return 0;
 	}
-	if (request->op == IPC_SWAP || request->op == IPC_FOCUS) {
-		result = dispatchdirection((DirectionAction){
-			request->op == IPC_SWAP ? ActionSwap : ActionFocus, request->id, request->direction });
+	if (request->op == IPC_SUBSCRIBE)
+		return 1;
+	if (request->op == IPC_SWAP || request->op == IPC_FOCUS || request->op == IPC_VIEW) {
+		if (request->op == IPC_VIEW)
+			result = controlview(request);
+		else
+			result = dispatchdirection((DirectionAction){
+				request->op == IPC_SWAP ? ActionSwap : ActionFocus, request->id, request->direction });
 		if (result == ActionBlocked || result == ActionInvalidTarget)
 			json_printf(j, "{\"ok\":false,\"error\":\"%s\"}",
 					result == ActionBlocked ? "blocked" : "invalid_target");
 		else
 			json_printf(j, "{\"ok\":true,\"changed\":%s}", result == ActionChanged ? "true" : "false");
-		return;
+		return 0;
 	}
 
 	field = request->op == IPC_CLIENTS ? "clients" : request->op == IPC_OUTPUTS ? "outputs"
@@ -154,4 +171,5 @@ controlrequest(const struct ipc_request *request, struct json *j)
 		}
 	}
 	json_printf(j, "]}");
+	return 0;
 }

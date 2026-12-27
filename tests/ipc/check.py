@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import subprocess as sp
 import sys
@@ -38,6 +39,36 @@ def peer():
     return sock
 
 
+def stress_streams(output):
+    stalled = []
+    try:
+        for i in range(8):
+            conn = peer()
+            stalled.append(conn)
+            conn.send(b"v1 subscribe")
+            assert json.loads(conn.recv(1024))["event"] == "ready"
+        ctl("subscribe", error="busy")
+        # Each round trip lets the compositor settle an empty view. No
+        # subscriber reads events, so the kernel send buffers must fill.
+        for i in range(100):
+            assert ctl("view", output, str(2 if i % 2 == 0 else 1))["changed"]
+        assert ctl("tags")["tags"][0]["current"] == 1
+        for conn in stalled:
+            packets = 0
+            while packet := conn.recv(1024):
+                assert json.loads(packet)["event"] == "state"
+                packets += 1
+            assert 0 < packets < 100
+    finally:
+        for conn in stalled:
+            conn.close()
+
+
+def stream_event(proc, name):
+    assert select.select([proc.stdout], [], [], 4)[0], name
+    assert json.loads(proc.stdout.readline()) == {"ok": True, "event": name}
+
+
 def exercise():
     wait_for(path.is_socket)
     assert path.stat().st_mode & 0o777 == 0o600
@@ -53,11 +84,19 @@ def exercise():
                 assert json.loads(conn.recv(1024)) == {"ok": False, "error": "invalid_request"}
         assert idle.recv(1) == b""
 
-    for name in ("first", "second"):
+    stress_streams(output["id"])
+    stream = sp.Popen([sys.argv[2], "subscribe"], env=env, stdout=sp.PIPE, bufsize=0)
+    children.append(stream)
+    stream_event(stream, "ready")
+    for count, name in enumerate(("first", "second"), 1):
         children.append(sp.Popen(["foot", "-c", "/dev/null", "--app-id", name,
                                   "--title", 'test "title"', "sleep", "30"],
                                  env=env, stderr=sp.DEVNULL))
-        wait_for(lambda: settled(len(children)))
+        wait_for(lambda: settled(count))
+        stream_event(stream, "state")
+    stream.terminate()
+    stream.wait(timeout=4)
+    children.remove(stream)
     initial = ctl("clients")["clients"]
     origin, other = initial
     assert origin["focused"] and origin["title"] == 'test "title"', initial

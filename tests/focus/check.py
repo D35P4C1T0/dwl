@@ -110,7 +110,21 @@ def exercise():
     check(report(layer) == (1, 0, 5), "exclusive overlay missed keys")
     check(field("tags", 3) == "1", "exclusive keys switched tags")
     denied(b"focus 1 left", "blocked")
-    lock = start("lock")
+    output = query(b"outputs")["outputs"][0]["id"]
+    denied(f"view {output} 2".encode(), "blocked")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as stream:
+        stream.settimeout(3)
+        stream.connect(str(root / "dwl-wayland-0.sock"))
+        stream.send(b"v1 subscribe")
+        check(json.loads(stream.recv(1024))["event"] == "ready", "subscribe failed")
+        lock = start("lock")
+        for _ in range(32):
+            if not stream.recv(1024):
+                break
+        else:
+            raise RuntimeError("live stream survived lock")
+    denied(b"subscribe", "locked")
+    denied(f"view {output} 2".encode(), "locked")
     denied(b"clients", "locked")
     denied(b"swap 1 right", "locked")
     press("alt+2", "alt+j", "alt+s", "alt+a", "1")
