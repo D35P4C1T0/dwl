@@ -1,6 +1,16 @@
 # Running parallel threads
 
-## Launch Wave 0
+## Launch Wave 1
+
+Use one fresh T3 worktree per Gemini thread based on the latest **local develop** containing decisions D09–D11. Copy one prompt per thread.
+
+- **A** — Read AGENTS.md and TASKS.md. Take A1 only, implement and test the pure view selection module under D09, commit locally and return the THREADS.md handoff.
+- **B** — Read AGENTS.md and TASKS.md. Take B1 only, implement and test the presentation statistics module under D10, commit locally and return the THREADS.md handoff.
+- **C** — Read AGENTS.md and TASKS.md. Take C1 only, implement and verify the isolated build matrix under D11, commit locally and return the THREADS.md handoff.
+
+The lead owns L1. Wave 0 is complete. Its prompts below are historical.
+
+## Wave 0 archive
 
 In T3, open three Gemini threads in this project, each in **its own worktree** based on **local develop**, on this machine. Choose the local branch explicitly. GitHub main lacks the port and these instructions. If the UI only offers remote branches, use a local commit as the base where supported or have the lead resolve the base before editing. Do not start multiple threads in the same checkout.
 

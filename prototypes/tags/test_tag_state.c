@@ -412,6 +412,8 @@ test_per_tag_settings(void)
 	CHECK(p && p->layouts[p->sel_layout] == 2 && float_eq(p->mfact, 0.70f)
 			&& p->nmaster == 3,
 			"tag0 retained independent settings after all-tags");
+	if (!p)
+		return;
 	CHECK(dwl_output_tags_toggle_layout(&ot) == DWL_TAG_OK, "tag0 toggle layout -> 0");
 	CHECK(p->layouts[p->sel_layout] == 0, "tag0 toggled to previous layout 0");
 

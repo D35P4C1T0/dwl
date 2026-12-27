@@ -2,14 +2,14 @@
 
 Lead-maintained. **Ready** means assignable once. Active means claimed. Review means a reachable commit was returned. Integrated means reproduced and accepted on develop. Planned cards need a write scope and acceptance tests from the lead before assignment.
 
-## Wave 0 — Active
+## Wave 0 — Integrated
 
 | ID | Owner | Status | Deliverable | Branch / base / result |
 | --- | --- | --- | --- | --- |
-| L0 | Codex lead | Active | Baseline verification and extraction boundaries | develop / port 5762028, plan 41d2bf5 |
-| A0 | Gemini A | Active | Executable tag semantics | task/A0 / c1d3dde |
-| B0 | Gemini B | Active | Renderer audit and timing prototype | task/B0 / c1d3dde |
-| C0 | Gemini C | Active | Reproducible client smoke test | task/C0 / c1d3dde |
+| L0 | Codex lead | Integrated | Baseline verification and extraction boundaries | develop / 30bed75, 79b992d |
+| A0 | Gemini A | Integrated | Executable tag semantics | task/A0 / c1d3dde → 6427709 |
+| B0 | Gemini B | Integrated | Renderer audit and timing prototype | task/B0 / c1d3dde → f963289 |
+| C0 | Gemini C | Integrated | Reproducible client smoke test | task/C0 / c1d3dde → ef85ce8 |
 
 All four assignments started from local develop at `c1d3ddec6d6559650d7435c126be97bed1a9a86a`. All three workers may read the entire tree. The following write scopes are disjoint.
 
@@ -45,6 +45,26 @@ All four assignments started from local develop at `c1d3ddec6d6559650d7435c126be
 - Supply `tests/smoke/headless.sh` and a README. Accept an explicit binary path. Use headless Pixman, a private runtime directory and one virtual output. Detect readiness by connecting, validate expected globals, map a native test window, observe its app ID in dwl status, close the client, verify responsiveness and request clean compositor shutdown.
 - Use bounded waits, failure diagnostics, traps, and only owned PIDs. Avoid host sockets, user startup files and shared temporary filenames. Document dependencies. A missing required tool must never count as a pass.
 - Demonstrate two simultaneous successful runs plus invalid binary, startup timeout and interrupted-run cleanup. Report any unavailable checks. Provide a proposed `make check` recipe and an initial timing method. Leave CI, X11 runtime and comparative benchmarks for follow-ups.
+
+## Wave 1 — Ready, unclaimed
+
+Use fresh worktrees from local develop containing D09–D11. The following first slices supersede the broad wave table. Run only the assigned slice. Production wiring in dwl.c and the root Makefile belongs to the lead after review.
+
+### L1 — Lead
+
+First extract master_width per ARCHITECTURE.md in a standalone commit with table tests, both builds and make check. Then handle M0 launcher discovery, missing-helper diagnostics and first-login help separately. Define runtime IDs and action validation before IPC or history. Review A1/B1/C1 and integrate each through narrow adapters.
+
+### A1 — Production view selection
+
+**Ready. Write only** `src/tags.c`, `src/tags.h`, `tests/tags/`. Implement the pure mask and history portion of D09. Expose a pair of views (mask, zero-based primary, all flag) and init, select, toggle and previous operations on caller-owned state. Return changed, unchanged or invalid without mutation on error. Keep profiles and focus in the caller. No client registry, allocations or wlroots includes. Provide standalone strict C tests covering 1/9/31 tags, invalid bits, all-tags exits, independent outputs and exact history restoration under UBSan. Supply call examples for view and toggleview.
+
+### B1 — Presentation statistics
+
+**Ready. Write only** `src/render/pacing.c`, `src/render/pacing.h`, `tests/pacing/`. Implement a bounded per-output accumulator consuming monotonic nanoseconds, presented/discarded flag and refresh interval in nanoseconds. Return sample counts, discarded count, and interval percentiles with documented window and units. Reset on output changes. Test equal/backward timestamps, dropped events, variable refresh, wraparound and independent outputs. No timers, scene mutation, or fabricated latency measurements. Supply listener and teardown examples against pinned headers for the lead. Dimming follows separately after hit testing is addressed.
+
+### C1 — Repeatable build matrix
+
+**Ready. Write only** `tests/matrix/`. Provide a local CI entry script and README that export a specified committed revision to a private directory, run clean native and XWayland builds, make check on both, the harness verification once, and the real headless X11 client case. Add a sanitizer lane with explicit leak policy and a dist archive build check. Bound runtimes, fail clearly on missing tools, and clean up on failure. Demonstrate success and an intentional failure. No package installation, network setup or hosted workflow changes.
 
 ## Subsequent waves — Planned
 

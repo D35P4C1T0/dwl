@@ -10,8 +10,14 @@ Lead-maintained. Cite the decision ID when proposing changes. Append a supersedi
 | D04 | Accepted | Preserve composable tags, current/previous views, independent output state and an all-tags profile per PLAN.md M1. | A0 finds ambiguous edge cases requiring clarification |
 | D05 | Accepted | Keep production changes out of Wave 0 worker prototypes. The lead promotes reviewed code separately. | After the smoke harness and interface review |
 | D06 | Proposed | Use typed actions and stable session IDs as the common interface for bindings, IPC, history and projects. | L1 defines lifetime, validation and event ordering |
-| D07 | Open | Evaluate optional SceneFX against the exact wlroots ABI. A plain wlroots path must remain usable. | B0 provides compatibility and fallback evidence |
+| D07 | Superseded by D10 | Evaluate optional SceneFX against the exact wlroots ABI. A plain wlroots path must remain usable. | B0 provides compatibility and fallback evidence |
 | D08 | Open | Evaluate TOML parser options and IPC transport details. Preserve compiled defaults, atomic reload and bounded local requests. | C1 and C2 provide dependency, error and security analysis |
+
+## Wave 0 dispositions
+
+- **D09 — Tag policy accepted.** Keep A0 as a test oracle. Promote only mask and history rules first. Use global TAGCOUNT, independent output state, and a single ordinary profile for one tag. Above one tag, all-tags has no primary. Leaving it by toggle selects the lowest remaining bit. Toggle edits the current view in place. Explicit selection saves the prior view and previous swaps both records. Keep the floating-layout ratio guard in the action adapter. Defer gaps. Retire the duplicate world model once production tests cover its cases.
+- **D10 — Plain wlroots 0.21.** SceneFX 40c7188 targets 0.20 and has incompatible color and scene APIs. See [B0](docs/design/rendering.md). Keep animation math as reference only. Measure presentation first. An opaque input target above a client can intercept xytonode picking even when visually translucent. Require a pointer passthrough test before dimming, plus lock and capture review before retained visuals.
+- **D11 — Adopt C0.** Use make check for default headless coverage and make check-smoke-verify for harness validation. Keep the separate X11 and nested driver for cross-backend integration. Run from clean exports to avoid stale flags and local config.h.
 
 ## Decision request template
 

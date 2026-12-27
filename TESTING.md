@@ -30,7 +30,7 @@ Clean between variants. Make does not automatically rebuild when only command-li
 ## Test boundaries
 
 - A0 and B0 run their own standalone tests. Report compiler, flags, expected results and exact commands. Test both successful and invalid inputs. Use deterministic inputs and no compositor dependency.
-- C0 provides the first repeatable headless test. Until integrated, there is no `make check` target. Document any missing client, protocol, or renderer dependency and retain useful errors.
+- C0 provides the first repeatable headless test. Run `make check` or `make check-smoke-verify` as described in the [harness instructions](tests/smoke/README.md). Document any missing client, protocol, or renderer dependency and retain useful errors.
 - For headless tests create a unique mode-0700 runtime directory, unset inherited Wayland/X11 display and socket variables, and set `WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1`. Connect test clients only to the new socket.
 - For nested tests resolve the parent Wayland socket to an absolute path **before** changing the runtime directory. Give only the compositor that parent path and `WLR_BACKENDS=wayland WLR_WL_OUTPUTS=1`. Clients must use the child socket. Do not rely on fixed socket numbers in a shared runtime directory.
 - Capture output, bound startup and shutdown, and clean up owned processes after failure or interruption. A watchdog killing the compositor is a failure for a clean-shutdown test. No global process matching.
@@ -56,3 +56,7 @@ tests/integration/clients.sh x11
 On CachyOS at c1d3dde, both builds passed. Headless Pixman and nested Wayland each mapped and unmapped Foot. Headless XWayland mapped and unmapped xmessage on the DISPLAY supplied to the startup child. The driver checked the title and subsequent empty selection on the same output, reconnected with wayland-info, and required clean shutdown. X11 mode correctly failed with a native-only binary. Foot warned about missing xdg-toplevel-icon and xmessage about font charsets. These tests check lifecycle, not pixel correctness.
 
 The headless native case also passed with `CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer'`, `ASAN_OPTIONS=detect_leaks=0` and `UBSAN_OPTIONS=halt_on_error=1`. GCC warned about a possible null format at util.h:25. Leak detection, physical outputs and comparative benchmarks remain unverified.
+
+## Wave 0 acceptance
+
+On local develop through f963289, clean exports passed make check on both builds, the real X11 driver, and all six verification groups including parallel runs, invalid binaries, timeout, interruption and missing dependencies. The verifier removes reaped PIDs from cleanup tracking. Repeat prototype checks with `make -C prototypes/tags test asan` (822 checks per run) and `make -C prototypes/render test test-sanitizers` (365 per run). These cover model semantics and interpolation math only. The lead added a guard after a failed profile assertion so subsequent checks cannot dereference a missing profile.
