@@ -569,6 +569,9 @@ static struct wlr_xwayland *xwayland;
 #ifndef OUTER_GAP
 #define OUTER_GAP 8
 #endif
+#ifndef SMART_BORDERS
+#define SMART_BORDERS 1
+#endif
 #ifndef SMART_GAPS
 #define SMART_GAPS 1
 #endif
@@ -753,15 +756,33 @@ void
 arrange(Monitor *m)
 {
 	Client *c;
+	int tiled = 0;
 
 	if (!m->wlr_output->enabled)
 		return;
 
 	wl_list_for_each(c, &clients, link) {
+		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
+			tiled++;
 		if (c->mon == m)
 			client_set_suspended(c, !VISIBLEON(c, m)
 					&& (!c->image_capture_source
 					|| wl_list_empty(&c->image_capture_source->resources)));
+	}
+
+	/* Tiled clients get their new content size in the layout pass below.
+	 * Restore the border explicitly when leaving tiling. */
+	if (SMART_BORDERS) {
+		wl_list_for_each(c, &clients, link) {
+			if (!VISIBLEON(c, m) || c->isfullscreen)
+				continue;
+			if (layout(m)->arrange && !c->isfloating) {
+				c->bw = tiled == 1 ? 0 : borderpx;
+			} else if (c->bw != borderpx) {
+				c->bw = borderpx;
+				resize(c, c->geom, 0);
+			}
+		}
 	}
 
 	strncpy(m->ltsymbol, layout(m)->symbol, LENGTH(m->ltsymbol));

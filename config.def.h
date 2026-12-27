@@ -8,6 +8,7 @@
 #define DIRECTION_WRAP 0 /* wrap directional navigation within an output */
 #define INNER_GAP 6
 #define OUTER_GAP 8
+#define SMART_BORDERS 1 /* hide the border of the only visible tile */
 #define SMART_GAPS 1 /* remove outer margin for a single tiled client */
 static const int sloppyfocus               = 1;  /* focus follows mouse */
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
