@@ -2,6 +2,7 @@
 """Standalone tests for src/ipc/dwlctl.c against a private fake SEQPACKET server."""
 
 import os
+import select
 import shlex
 import socket
 import subprocess
@@ -92,7 +93,7 @@ def compile_dwlctl(build_dir):
     return out
 
 
-def run_ctl(binary, args, runtime_dir=None, display=None, timeout=5.0):
+def make_env(runtime_dir=None, display=None):
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
     for k in ("ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS"):
         if k in os.environ:
@@ -101,13 +102,24 @@ def run_ctl(binary, args, runtime_dir=None, display=None, timeout=5.0):
         env["XDG_RUNTIME_DIR"] = runtime_dir
     if display is not None:
         env["WAYLAND_DISPLAY"] = display
+    return env
+
+
+def run_ctl(binary, args, runtime_dir=None, display=None, timeout=5.0):
     return subprocess.run(
         [binary, *args],
-        env=env,
+        env=make_env(runtime_dir, display),
         capture_output=True,
         text=True,
         timeout=timeout,
     )
+
+
+def read_line_timeout(stream, timeout):
+    ready, _, _ = select.select([stream], [], [], timeout)
+    if not ready:
+        return None
+    return stream.readline()
 
 
 def main():
@@ -128,10 +140,12 @@ def main():
 
         binary = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else compile_dwlctl(tmp)
 
-        # 1. --help and -h work without env vars.
+        # 1. --help and -h work without env vars and list view & subscribe.
         for flag in ("--help", "-h"):
             r = run_ctl(binary, [flag])
-            check(r.returncode == 0 and "Usage: dwlctl" in r.stdout and r.stderr == "",
+            check(r.returncode == 0 and "Usage: dwlctl" in r.stdout
+                  and "view" in r.stdout and "subscribe" in r.stdout
+                  and r.stderr == "",
                   f"{flag} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
         # 2. Invalid arguments and token validation (no socket needed).
@@ -172,6 +186,9 @@ def main():
             b"v1 capabilities": b'{"ok":true,"version":"v1"}',
             b"v1 swap 42 left": b'{"ok":true,"changed":true}',
             b"v1 focus 7 up": b'{"ok":true,"focused":7}',
+            b"v1 view 1 2": b'{"ok":true,"changed":true}',
+            b"v1 view 1 9999": b'{"ok":false,"error":"invalid_mask"}',
+            b"v1 subscribe extra": b'{"ok":false,"error":"invalid_request"}',
             b"v1 badcmd": b'{"ok":false,"error":"unknown"}',
             b"v1 malformed": b'{"status":"bad"}',
             b"v1 nulreply": b'{"ok":true,"x":"\x00"}',
@@ -208,6 +225,7 @@ def main():
                 (["capabilities"], b"v1 capabilities"),
                 (["swap", "42", "left"], b"v1 swap 42 left"),
                 (["focus", "7", "up"], b"v1 focus 7 up"),
+                (["view", "1", "2"], b"v1 view 1 2"),
             ):
                 r = run_ctl(binary, argv, runtime_dir, display)
                 expected_out = replies[wire].decode("utf-8") + "\n"
@@ -221,11 +239,19 @@ def main():
             check(r.returncode == 0 and r.stdout == '{"ok":true,"len":256}\n' and r.stderr == "",
                   f"256-byte exact request failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
-            # 6. {"ok":false,...} prints JSON + newline to stdout and exits nonzero.
-            r = run_ctl(binary, ["badcmd"], runtime_dir, display)
-            check(r.returncode == 1 and r.stdout == '{"ok":false,"error":"unknown"}\n'
-                  and r.stderr == "",
-                  f"ok:false failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+            # 6. {"ok":false,...} prints JSON + newline to stdout and exits nonzero
+            #    (including rejected view and non-exact subscribe).
+            for argv, wire in (
+                (["badcmd"], b"v1 badcmd"),
+                (["view", "1", "9999"], b"v1 view 1 9999"),
+                (["subscribe", "extra"], b"v1 subscribe extra"),
+            ):
+                r = run_ctl(binary, argv, runtime_dir, display)
+                expected_out = replies[wire].decode("utf-8") + "\n"
+                check(r.returncode == 1 and r.stdout == expected_out and r.stderr == "",
+                      f"ok:false {argv} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+                check(srv.received[-1] == wire,
+                      f"wire mismatch for {argv}: got {srv.received[-1]!r}")
 
             # 6. Exact IPC_REPLY_MAX succeeds cleanly.
             r = run_ctl(binary, ["exactmax"], runtime_dir, display)
@@ -262,6 +288,116 @@ def main():
             srv.close()
 
         check(not srv.errors, f"server errors: {srv.errors}")
+
+        # 10. Streaming subscribe: immediate flushed ready, delayed (>2s) state, EOF exit nonzero.
+        sub_mode = ["delayed_eof"]
+
+        def handle_sub(conn, data):
+            if data != b"v1 subscribe":
+                conn.send(b'{"ok":false,"error":"unexpected"}')
+                return
+            mode = sub_mode[0]
+            if mode == "delayed_eof":
+                conn.send(b'{"ok":true,"event":"ready"}')
+                time.sleep(2.3)
+                conn.send(b'{"ok":true,"event":"state"}')
+                return
+            if mode == "first_false":
+                conn.send(b'{"ok":false,"error":"locked"}')
+                return
+            if mode == "first_timeout":
+                time.sleep(2.6)
+                return
+            if mode == "second_trunc":
+                conn.send(b'{"ok":true,"event":"ready"}')
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 262144)
+                prefix = b'{"ok":true,"pad":"'
+                suffix = b'"}'
+                pad = b"x" * (IPC_REPLY_MAX + 1 - len(prefix) - len(suffix))
+                conn.send(prefix + pad + suffix)
+                return
+            if mode == "second_malformed":
+                conn.send(b'{"ok":true,"event":"ready"}')
+                conn.send(b"not-json")
+                return
+            if mode == "second_false":
+                conn.send(b'{"ok":true,"event":"ready"}')
+                conn.send(b'{"ok":false,"error":"locked"}')
+                return
+
+        sub_srv = FakeServer(sock_path, handle_sub)
+        try:
+            # 10a. Flushed ready line, delayed second event (>2s timeout), then EOF -> nonzero.
+            sub_mode[0] = "delayed_eof"
+            proc = subprocess.Popen(
+                [binary, "subscribe"],
+                env=make_env(runtime_dir, display),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                t_start = time.monotonic()
+                line1 = read_line_timeout(proc.stdout, 1.0)
+                t_ready = time.monotonic() - t_start
+                check(line1 == '{"ok":true,"event":"ready"}\n' and t_ready < 1.0,
+                      f"subscribe ready not flushed promptly: line1={line1!r} t={t_ready:.2f}s")
+                check(proc.poll() is None, "subscribe exited prematurely after ready")
+
+                line2 = read_line_timeout(proc.stdout, 4.0)
+                t_second = time.monotonic() - t_start
+                check(line2 == '{"ok":true,"event":"state"}\n' and t_second >= 2.1,
+                      f"subscribe delayed state failed: line2={line2!r} t={t_second:.2f}s")
+
+                rest_out, err = proc.communicate(timeout=2.0)
+                check(proc.returncode != 0 and rest_out == "" and "empty" in err,
+                      f"subscribe EOF failed: rc={proc.returncode} rest={rest_out!r} err={err!r}")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
+            # 10b. First reply {"ok":false,...} prints line and exits 1 without streaming.
+            sub_mode[0] = "first_false"
+            r = run_ctl(binary, ["subscribe"], runtime_dir, display)
+            check(r.returncode == 1 and r.stdout == '{"ok":false,"error":"locked"}\n'
+                  and r.stderr == "",
+                  f"subscribe first_false failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+            # 10c. First reply timeout is bounded.
+            sub_mode[0] = "first_timeout"
+            t0 = time.monotonic()
+            r = run_ctl(binary, ["subscribe"], runtime_dir, display, timeout=6.0)
+            elapsed = time.monotonic() - t0
+            check(r.returncode != 0 and r.stdout == "" and "timed out" in r.stderr
+                  and 1.5 <= elapsed <= 4.5,
+                  f"subscribe first_timeout failed: rc={r.returncode} t={elapsed:.2f}s err={r.stderr!r}")
+
+            # 10d. Mid-stream MSG_TRUNC exits nonzero without partial second line.
+            sub_mode[0] = "second_trunc"
+            r = run_ctl(binary, ["subscribe"], runtime_dir, display)
+            check(r.returncode != 0 and r.stdout == '{"ok":true,"event":"ready"}\n'
+                  and "truncated" in r.stderr,
+                  f"subscribe second_trunc failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+            # 10e. Mid-stream malformed packet exits nonzero.
+            sub_mode[0] = "second_malformed"
+            r = run_ctl(binary, ["subscribe"], runtime_dir, display)
+            check(r.returncode != 0 and r.stdout == '{"ok":true,"event":"ready"}\n'
+                  and "malformed" in r.stderr,
+                  f"subscribe second_malformed failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+            # 10f. Mid-stream {"ok":false,...} prints both lines and exits 1.
+            sub_mode[0] = "second_false"
+            r = run_ctl(binary, ["subscribe"], runtime_dir, display)
+            check(r.returncode == 1
+                  and r.stdout == '{"ok":true,"event":"ready"}\n{"ok":false,"error":"locked"}\n'
+                  and r.stderr == "",
+                  f"subscribe second_false failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+        finally:
+            sub_srv.close()
+
+        check(not sub_srv.errors, f"sub_srv errors: {sub_srv.errors}")
 
     print(f"dwlctl tests: {checks} checks, 0 failures")
     return 0

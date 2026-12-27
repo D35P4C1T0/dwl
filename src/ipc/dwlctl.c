@@ -1,11 +1,11 @@
 /*
- * Standalone control-socket CLI for dwl (C2a).
+ * Standalone control-socket CLI for dwl (C2a/C2b).
  * See LICENSE file for copyright and license details.
  *
  * Joins argv with IPC_VERSION, validates token characters, connects to
  * IPC_SOCKET_FMT under absolute XDG_RUNTIME_DIR and basename WAYLAND_DISPLAY,
- * checks peer euid via SO_PEERCRED, exchanges one SOCK_SEQPACKET message
- * with bounded timeout, and prints the JSON reply plus newline to stdout.
+ * checks peer euid via SO_PEERCRED, exchanges SOCK_SEQPACKET message(s),
+ * and prints and flushes each JSON reply plus newline to stdout.
  */
 
 #define _GNU_SOURCE
@@ -47,8 +47,9 @@ static void
 usage(FILE *fp)
 {
 	fprintf(fp,
-		"Usage: dwlctl clients|outputs|tags|bindings|capabilities\n"
+		"Usage: dwlctl clients|outputs|tags|bindings|capabilities|subscribe\n"
 		"       dwlctl focus|swap <id> <left|right|up|down>\n"
+		"       dwlctl view <output-id> <mask>\n"
 		"       dwlctl --help\n");
 }
 
@@ -116,18 +117,24 @@ wait_fd(int fd, short events, int64_t deadline)
 {
 	struct pollfd pfd;
 	int64_t rem;
+	int timeout;
 	int rc;
 
 	for (;;) {
-		rem = deadline - now_ms();
-		if (rem <= 0) {
-			errno = ETIMEDOUT;
-			return -1;
+		if (deadline < 0) {
+			timeout = -1;
+		} else {
+			rem = deadline - now_ms();
+			if (rem <= 0) {
+				errno = ETIMEDOUT;
+				return -1;
+			}
+			timeout = (int)rem;
 		}
 		pfd.fd = fd;
 		pfd.events = events;
 		pfd.revents = 0;
-		rc = poll(&pfd, 1, (int)rem);
+		rc = poll(&pfd, 1, timeout);
 		if (rc < 0) {
 			if (errno == EINTR)
 				continue;
@@ -266,17 +273,51 @@ recv_reply(int fd, char *buf, size_t cap, int64_t deadline)
 	}
 }
 
-int
-main(int argc, char *argv[])
+/*
+ * Validate packet framing and prefix, print JSON + newline, and flush stdout.
+ * Returns 1 for {"ok":true,..., 0 for {"ok":false,..., -1 on error.
+ */
+static int
+handle_reply(const char *reply, ssize_t n)
 {
 	static const char ok_true[] = "{\"ok\":true,";
 	static const char ok_false[] = "{\"ok\":false,";
+	int is_ok;
+
+	if (memchr(reply, '\0', (size_t)n) != NULL) {
+		fprintf(stderr, "dwlctl: reply contains embedded NUL\n");
+		return -1;
+	}
+
+	if ((size_t)n >= sizeof(ok_true) - 1 &&
+			memcmp(reply, ok_true, sizeof(ok_true) - 1) == 0) {
+		is_ok = 1;
+	} else if ((size_t)n >= sizeof(ok_false) - 1 &&
+			memcmp(reply, ok_false, sizeof(ok_false) - 1) == 0) {
+		is_ok = 0;
+	} else {
+		fprintf(stderr, "dwlctl: malformed reply prefix\n");
+		return -1;
+	}
+
+	if (fwrite(reply, 1, (size_t)n, stdout) != (size_t)n ||
+			fputc('\n', stdout) == EOF || fflush(stdout) != 0) {
+		fprintf(stderr, "dwlctl: failed writing stdout\n");
+		return -1;
+	}
+
+	return is_ok;
+}
+
+int
+main(int argc, char *argv[])
+{
 	char req[IPC_REQUEST_MAX];
 	static char reply[IPC_REPLY_MAX];
 	size_t req_len = 0;
 	int64_t deadline;
 	ssize_t n;
-	int fd, is_ok;
+	int fd, is_subscribe, status;
 
 	if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
 		usage(stdout);
@@ -290,6 +331,8 @@ main(int argc, char *argv[])
 	if (build_request(argc, argv, req, sizeof(req), &req_len) < 0)
 		return 1;
 
+	is_subscribe = (argc == 2 && strcmp(argv[1], "subscribe") == 0);
+
 	fd = connect_ipc_socket();
 	if (fd < 0)
 		return 1;
@@ -301,32 +344,32 @@ main(int argc, char *argv[])
 	}
 
 	n = recv_reply(fd, reply, sizeof(reply), deadline);
-	close(fd);
-	if (n < 0)
-		return 1;
-
-	if (memchr(reply, '\0', (size_t)n) != NULL) {
-		fprintf(stderr, "dwlctl: reply contains embedded NUL\n");
+	if (n < 0) {
+		close(fd);
 		return 1;
 	}
 
-	if ((size_t)n >= sizeof(ok_true) - 1 &&
-			memcmp(reply, ok_true, sizeof(ok_true) - 1) == 0) {
-		is_ok = 1;
-	} else if ((size_t)n >= sizeof(ok_false) - 1 &&
-			memcmp(reply, ok_false, sizeof(ok_false) - 1) == 0) {
-		is_ok = 0;
-	} else {
-		fprintf(stderr, "dwlctl: malformed reply prefix\n");
-		return 1;
+	status = handle_reply(reply, n);
+	if (!is_subscribe || status != 1) {
+		close(fd);
+		return status == 1 ? 0 : 1;
 	}
 
-	if (fwrite(reply, 1, (size_t)n, stdout) != (size_t)n ||
-			fputc('\n', stdout) == EOF || fflush(stdout) != 0) {
-		fprintf(stderr, "dwlctl: failed writing stdout\n");
-		return 1;
+	/* Clear receive timeout and stream events indefinitely until error or EOF. */
+	{
+		struct timeval tv = { 0, 0 };
+		(void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 	}
-
-	return is_ok ? 0 : 1;
+	for (;;) {
+		n = recv_reply(fd, reply, sizeof(reply), -1);
+		if (n < 0) {
+			close(fd);
+			return 1;
+		}
+		if (handle_reply(reply, n) != 1) {
+			close(fd);
+			return 1;
+		}
+	}
 }
 #endif
