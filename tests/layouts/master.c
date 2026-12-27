@@ -1,3 +1,5 @@
+#include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include "src/layouts/master.h"
 
@@ -25,5 +27,11 @@ main(void)
 			return 1;
 		}
 	}
+	assert(tile_gap(100, 1, 3, 8, 0) == 0);
+	assert(tile_gap(100, 2, 3, 8, 1) == 8);
+	assert(tile_gap(11, 2, 3, 8, 1) == 2);
+	assert(tile_gap(11, 2, 3, 8, 0) == 5);
+	assert(tile_gap(1, INT_MAX, 3, INT_MAX, 0) == 0);
+	assert(tile_gap(100, 2, 3, -1, 1) == 0);
 	return 0;
 }

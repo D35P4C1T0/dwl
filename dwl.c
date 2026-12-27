@@ -216,6 +216,7 @@ typedef struct {
 	float mfact;
 	int nmaster;
 	uint64_t focus_id;
+	int gaps_disabled;
 } TagProfile;
 
 struct Monitor {
@@ -397,6 +398,7 @@ static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
+static void togglegaps(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void transactionapply(void);
@@ -535,6 +537,22 @@ static struct wlr_xwayland *xwayland;
 
 /* configuration, allows nested code to access above variables */
 #include "config.h"
+
+/* Older local configurations predate the optional layout settings. */
+#ifndef INNER_GAP
+#define INNER_GAP 6
+#endif
+#ifndef OUTER_GAP
+#define OUTER_GAP 8
+#endif
+#ifndef SMART_GAPS
+#define SMART_GAPS 1
+#endif
+
+/* Explicit bindings in keys[] take precedence. */
+static const Key layoutkeys[] = {
+	{ MODKEY, XKB_KEY_g, togglegaps, {0} },
+};
 
 /* attempt to encapsulate suck into one file */
 #include "client.h"
@@ -2022,6 +2040,10 @@ keybinding(uint32_t mods, xkb_keysym_t sym)
 		if (CLEANMASK(mods) == CLEANMASK(k->mod) && sym == k->keysym && k->func)
 			return k;
 	}
+	for (k = layoutkeys; k < END(layoutkeys); k++) {
+		if (CLEANMASK(mods) == CLEANMASK(k->mod) && sym == k->keysym)
+			return k;
+	}
 	return NULL;
 }
 
@@ -3401,31 +3423,62 @@ tagmon(const Arg *arg)
 void
 tile(Monitor *m)
 {
-	int i, n = 0, mw, my, ty;
+	TagProfile *p = profile(m);
+	struct wlr_box area = m->w;
+	int n = 0, i = 0, used[2] = {0}, columns, rows, masters, mw, xgap, ygap;
+	int inner = p->gaps_disabled ? 0 : INNER_GAP;
+	int outer = p->gaps_disabled ? 0 : OUTER_GAP;
+	int minimum = 1 + 2 * (int)borderpx;
 	Client *c;
 
 	wl_list_for_each(c, &clients, link)
 		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
 			n++;
-	if (n == 0)
+	if (!n)
 		return;
 
-	mw = master_width(m->w.width, n, profile(m)->nmaster, profile(m)->mfact);
-	i = my = ty = 0;
+	masters = MIN(n, MAX(0, p->nmaster));
+	columns = masters && masters < n ? 2 : 1;
+	rows = MAX(masters, n - masters);
+	if (SMART_GAPS && n == 1)
+		outer = 0;
+	outer = tile_gap(area.width, columns, minimum, outer, 1);
+	outer = tile_gap(area.height, rows, minimum, outer, 1);
+	area.x += outer;
+	area.y += outer;
+	area.width -= 2 * outer;
+	area.height -= 2 * outer;
+	xgap = tile_gap(area.width, columns, minimum, inner, 0);
+	ygap = tile_gap(area.height, rows, minimum, inner, 0);
+	mw = master_width(area.width - xgap, n, masters, p->mfact);
+	if (columns == 2 && area.width - xgap >= 2 * minimum)
+		mw = MAX(minimum, MIN(mw, area.width - xgap - minimum));
+
 	wl_list_for_each(c, &clients, link) {
+		int stack, remaining, height;
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
-		if (i < profile(m)->nmaster) {
-			resize(c, (struct wlr_box){.x = m->w.x, .y = m->w.y + my, .width = mw,
-				.height = (m->w.height - my) / (MIN(n, profile(m)->nmaster) - i)}, 0);
-			my += c->geom.height;
-		} else {
-			resize(c, (struct wlr_box){.x = m->w.x + mw, .y = m->w.y + ty,
-				.width = m->w.width - mw, .height = (m->w.height - ty) / (n - i)}, 0);
-			ty += c->geom.height;
-		}
+		stack = i >= masters;
+		remaining = (stack ? n : masters) - i;
+		height = (area.height - used[stack] - (remaining - 1) * ygap) / remaining;
+		resize(c, (struct wlr_box){
+			.x = area.x + (stack ? mw + xgap : 0),
+			.y = area.y + used[stack],
+			.width = stack ? area.width - mw - xgap : mw,
+			.height = height,
+		}, 0);
+		used[stack] += c->geom.height + ygap;
 		i++;
 	}
+}
+
+void
+togglegaps(const Arg *arg)
+{
+	if (!selmon)
+		return;
+	profile(selmon)->gaps_disabled ^= 1;
+	arrange(selmon);
 }
 
 void
