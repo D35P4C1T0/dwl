@@ -20,6 +20,7 @@ VKB_XML="$REPO_ROOT/protocols/virtual-keyboard-unstable-v1.xml"
 
 DWL_BIN=""
 CHECK_PROFILES=0
+CHECK_SCRATCH=0
 STARTUP_TIMEOUT="5"
 STEP_TIMEOUT="3"
 SHUTDOWN_TIMEOUT="5"
@@ -41,6 +42,7 @@ Usage: tests/input/vkb.sh [OPTIONS] <dwl-binary>
 
 Options:
   --bin PATH               Explicit path to dwl binary
+  --scratch                Check scratchpad lifecycle with Foot
   --profiles               Also check per-tag layout profiles (fails on stock baseline)
   --startup-timeout SEC    Max seconds for Wayland readiness (default: 5)
   --step-timeout SEC       Max seconds per key step (default: 3)
@@ -142,6 +144,7 @@ while [ $# -gt 0 ]; do
 		--bin)
 			[ $# -ge 2 ] || { usage >&2; exit 2; }
 			DWL_BIN="$2"; shift 2 ;;
+		--scratch) CHECK_SCRATCH=1; shift ;;
 		--profiles)
 			CHECK_PROFILES=1; shift ;;
 		--startup-timeout)
@@ -224,6 +227,17 @@ CLEAN_ENV=(
 for var in LD_LIBRARY_PATH ASAN_OPTIONS UBSAN_OPTIONS LSAN_OPTIONS; do
 	[ -n "${!var:-}" ] && CLEAN_ENV+=("$var=${!var}")
 done
+
+if [ "$CHECK_SCRATCH" -eq 1 ]; then
+	# Never open an interactive shell in an automated test.
+	CLEAN_ENV+=("REAL_FOOT=$(command -v foot)" "PATH=$BUILDDIR:$PATH")
+	cat >"$BUILDDIR/foot" <<'STUB'
+#!/bin/sh
+echo launch >>"$HOME/launches"
+exec "$REAL_FOOT" -c /dev/null "$@" sleep 15
+STUB
+	chmod +x "$BUILDDIR/foot"
+fi
 
 DWL_CMD=("$DWL_BIN")
 [ "$DWL_DEBUG" -eq 1 ] && DWL_CMD+=("-d")
@@ -355,6 +369,32 @@ if [ "$CHECK_PROFILES" -eq 1 ]; then
 	send_and_check "alt+1" 1 "[M]"
 	send_and_check "alt+t" 1 "[]="
 	printf '[vkb] profiles sequence PASS on %s: [M],[]=[tag2],[M][tag1],[]=\n' "$OUTPUT_NAME"
+fi
+
+if [ "$CHECK_SCRATCH" -eq 1 ]; then
+	scratch_step() {
+		local combo=$1 expected=$2 waited=0
+		env -i "${CLEAN_ENV[@]}" "WAYLAND_DISPLAY=$SOCK" \
+			"$VKB_BIN" --timeout-ms "$STEP_MS" "$combo"
+		until awk -v expected="$expected" '
+			$2 == "appid" { app=$3 }
+			$2 == "tags" { occupied=$3 }
+			END { exit !(app == expected && occupied == 0) }
+		' "$LOGDIR/dwl.stdout"; do
+			(( waited < STEP_MS )) || fail_vkb "scratchpad failed after $combo"
+			sleep .02
+			waited=$((waited + 20))
+		done
+	}
+	scratch_step alt+s dwl-scratch
+	scratch_step alt+s ""
+	send_and_check alt+0 511
+	scratch_step alt+s dwl-scratch
+	scratch_step alt+2 ""
+	scratch_step alt+s dwl-scratch
+	scratch_step alt+shift+c ""
+	[ "$(wc -l <"$WORKDIR/home/launches")" = 1 ] || fail_vkb "duplicate scratchpad"
+	printf '[vkb] scratchpad lifecycle PASS\n'
 fi
 
 # --- Clean compositor shutdown ---

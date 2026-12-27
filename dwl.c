@@ -87,7 +87,8 @@
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
-#define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->tags & (M)->views.cur.mask))
+#define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->scratch \
+                                ? (C)->scratch->visible : ((C)->tags & (M)->views.cur.mask) != 0))
 #define TAGMASK                 ((1u << TAGCOUNT) - 1)
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
 
@@ -119,6 +120,14 @@ typedef struct {
 	const Arg arg;
 } Button;
 
+typedef struct {
+	const char *appid;
+	const char *const *cmd;
+	uint64_t owner;
+	int visible;
+	time_t retry;
+} Scratchpad;
+
 typedef struct Monitor Monitor;
 typedef struct {
 	/* Must keep this field first */
@@ -127,6 +136,7 @@ typedef struct {
 	Monitor *mon;
 	struct wlr_scene_tree *scene;
 	uint64_t id; /* valid only while mapped and managed */
+	Scratchpad *scratch;
 	struct render_dim dim;
 	struct wlr_scene_rect *border[4]; /* top, bottom, left, right */
 	struct wlr_scene_tree *scene_surface;
@@ -404,6 +414,7 @@ static void tile(Monitor *m);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
+static void togglescratch(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void transactionapply(void);
@@ -565,9 +576,16 @@ static struct wlr_xwayland *xwayland;
 #define MODKEY WLR_MODIFIER_ALT
 #endif
 
+#ifndef SCRATCHPADS
+#define SCRATCHPADS { .appid = "dwl-scratch", .cmd = (const char *const[]){ \
+	"foot", "--app-id=dwl-scratch", NULL } }
+#endif
+static Scratchpad scratchpads[] = { SCRATCHPADS };
+
 /* Explicit bindings in keys[] take precedence. */
 static const Key layoutkeys[] = {
 	{ MODKEY, XKB_KEY_g, togglegaps, {0} },
+	{ MODKEY, XKB_KEY_s, togglescratch, {.ui = 0} },
 #define DIRKEY(sym, dir) \
 	{ MODKEY, XKB_KEY_##sym, focusdir, {.i = dir} }, \
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_##sym, swapdir, {.i = dir} }
@@ -2168,7 +2186,7 @@ keypress(struct wl_listener *listener, void *data)
 	uint32_t keycode = event->keycode + 8;
 	struct wlr_keyboard *kb = &group->wlr_group->keyboard;
 	xkb_layout_index_t layout = xkb_state_key_get_layout(kb->xkb_state, keycode);
-	int handled = 0;
+	int handled = 0, repeat = 0;
 
 	// Get the keysyms for level 0 (normal) and level 1 (shifted)
 	// Only one keysym for each level:
@@ -2189,12 +2207,13 @@ keypress(struct wl_listener *listener, void *data)
 					consumed[event->keycode] = 1;
 				key->func(&key->arg);
 				handled = 1;
+				repeat = key->func != togglescratch;
 				break;
 			}
 		}
 	}
 
-	if (handled && group->wlr_group->keyboard.repeat_info.delay > 0)
+	if (repeat && group->wlr_group->keyboard.repeat_info.delay > 0)
 		wl_event_source_timer_update(group->key_repeat_source,
 				group->wlr_group->keyboard.repeat_info.delay);
 	else
@@ -2300,6 +2319,33 @@ locksession(struct wl_listener *listener, void *data)
 	wlr_session_lock_v1_send_locked(session_lock);
 }
 
+static void
+centerscratch(Client *c, Monitor *m)
+{
+	struct wlr_box area = m->w;
+
+	c->geom.width = MIN(c->geom.width, area.width);
+	c->geom.height = MIN(c->geom.height, area.height);
+	c->geom.x = area.x + (area.width - c->geom.width) / 2;
+	c->geom.y = area.y + (area.height - c->geom.height) / 2;
+}
+
+static Scratchpad *
+matchscratch(Client *c)
+{
+	Scratchpad *pad;
+
+	for (pad = scratchpads; pad < END(scratchpads); pad++) {
+		if (!pad->owner && !strcmp(client_get_appid(c), pad->appid)) {
+			pad->owner = c->id;
+			pad->visible = !locked;
+			pad->retry = 0;
+			return pad;
+		}
+	}
+	return NULL;
+}
+
 void
 mapnotify(struct wl_listener *listener, void *data)
 {
@@ -2377,9 +2423,15 @@ mapnotify(struct wl_listener *listener, void *data)
 	 * we set the same tags and monitor as its parent.
 	 * If there is no parent, apply rules */
 	if ((p = client_get_parent(c))) {
+		c->scratch = p->scratch;
 		c->isfloating = 1;
 		/* An unmanaged parent has no monitor */
 		setmon(c, p->mon ? p->mon : selmon, p->tags);
+	} else if ((c->scratch = matchscratch(c))) {
+		c->isfloating = 1;
+		if (selmon)
+			centerscratch(c, selmon);
+		setmon(c, selmon, 0);
 	} else {
 		applyrules(c);
 	}
@@ -3122,7 +3174,7 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 	if (m) {
 		/* Make sure window actually overlaps with the monitor */
 		resize(c, c->geom, 0);
-		c->tags = newtags ? newtags : m->views.cur.mask; /* assign tags of target monitor */
+		c->tags = c->scratch ? 0 : (newtags ? newtags : m->views.cur.mask);
 		setfullscreen(c, c->isfullscreen); /* This will call arrange(c->mon) */
 		setfloating(c, c->isfloating);
 	}
@@ -3524,7 +3576,7 @@ void
 tag(const Arg *arg)
 {
 	Client *sel = focustop(selmon);
-	if (!sel || (arg->ui & TAGMASK) == 0)
+	if (!sel || sel->scratch || (arg->ui & TAGMASK) == 0)
 		return;
 
 	sel->tags = arg->ui & TAGMASK;
@@ -3607,7 +3659,7 @@ togglefloating(const Arg *arg)
 {
 	Client *sel = focustop(selmon);
 	/* return if fullscreen */
-	if (sel && !sel->isfullscreen)
+	if (sel && !sel->scratch && !sel->isfullscreen)
 		setfloating(sel, !sel->isfloating);
 }
 
@@ -3620,11 +3672,58 @@ togglefullscreen(const Arg *arg)
 }
 
 void
+togglescratch(const Arg *arg)
+{
+	Client *c, *top;
+	Scratchpad *pad;
+	struct timespec now;
+
+	if (locked || !selmon || grabc || arg->ui >= LENGTH(scratchpads))
+		return;
+	top = focustop(selmon);
+	if ((top && (top->isfullscreen || client_get_parent(top)))
+			|| (seat->keyboard_state.focused_surface && (!focused_client
+			|| seat->keyboard_state.focused_surface != client_surface(focused_client))))
+		return;
+
+	pad = &scratchpads[arg->ui];
+	if (!pad->owner) {
+		/* Debounce startup but allow retry if the helper failed to exec. */
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if (now.tv_sec >= pad->retry) {
+			pad->retry = now.tv_sec + 3;
+			spawn(&(Arg){ .v = pad->cmd });
+		}
+		return;
+	}
+	wl_list_for_each(c, &clients, link) {
+		if (c->id != pad->owner)
+			continue;
+		if (c->isfullscreen && pad->visible)
+			return;
+		if (pad->visible && c == focused_client && c->mon == selmon) {
+			pad->visible = 0;
+			focusclient(focustop(selmon), NULL, 1);
+		} else {
+			if (c->mon != selmon) {
+				centerscratch(c, selmon);
+				setmon(c, selmon, 0);
+			}
+			pad->visible = 1;
+			focusclient(c, NULL, 1);
+		}
+		arrange(selmon);
+		printstatus();
+		return;
+	}
+}
+
+void
 toggletag(const Arg *arg)
 {
 	uint32_t newtags;
 	Client *sel = focustop(selmon);
-	if (!sel || !(newtags = sel->tags ^ (arg->ui & TAGMASK)))
+	if (!sel || sel->scratch || !(newtags = sel->tags ^ (arg->ui & TAGMASK)))
 		return;
 
 	sel->tags = newtags;
@@ -3652,8 +3751,11 @@ changeview(uint32_t mask, int toggle)
 	if (result != DWL_TAG_VIEW_CHANGED)
 		return;
 
-	if (focused_client && focused_client->mon == m)
+	if (focused_client && focused_client->mon == m && !focused_client->scratch)
 		old->focus_id = focused_client->id;
+	wl_list_for_each(c, &clients, link)
+		if (c->mon == m && c->scratch)
+			c->scratch->visible = 0;
 	target = focustop(m);
 	/* Resolve a remembered mapping only if it's still eligible. Keep
 	 * fullscreen clients and transient dialogs above their parents. */
@@ -3802,6 +3904,18 @@ unmapnotify(struct wl_listener *listener, void *data)
 
 	if (!client_is_unmanaged(c)) {
 		wlr_log(WLR_DEBUG, "client %"PRIu64" unmapped", c->id);
+		if (c->scratch && c->scratch->owner == c->id) {
+			Client *child;
+
+			c->scratch->owner = 0;
+			wl_list_for_each(child, &clients, link) {
+				if (child != c && child->scratch == c->scratch) {
+					child->scratch = NULL;
+					child->tags = child->mon ? child->mon->views.cur.mask : 1;
+				}
+			}
+		}
+		c->scratch = NULL;
 		c->id = 0;
 		/* Do not clone the overlay as a pickable buffer in the unmap ghost. */
 		render_dim_destroy(&c->dim);
