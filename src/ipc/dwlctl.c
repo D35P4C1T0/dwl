@@ -23,6 +23,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef __linux__
+int
+main(void)
+{
+	fputs("dwlctl requires Linux peer credentials\n", stderr);
+	return 1;
+}
+#else
 #define IPC_TIMEOUT_MS 2000
 
 static int64_t
@@ -321,3 +329,4 @@ main(int argc, char *argv[])
 
 	return is_ok ? 0 : 1;
 }
+#endif

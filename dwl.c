@@ -87,7 +87,8 @@
 #include "src/layouts/columns.h"
 #include "src/layouts/weights.h"
 #include "src/layouts/floating.h"
-#include "src/layouts/direction.h"
+#include "src/actions.h"
+#include "src/ipc/server.h"
 #include "src/render/pacing.h"
 #include "src/render/dim.h"
 #include "src/tags.h"
@@ -1232,6 +1233,7 @@ cleanup(void)
 {
 	char **name;
 
+	ipc_stop();
 	canceltiledrag();
 	render_preview_finish(&preview);
 	cleanuplisteners();
@@ -2258,11 +2260,6 @@ neighbor(DwlDirection dir, int swap)
 	DwlDirSearch search;
 	uint64_t id;
 
-	if (locked || !sel || !VISIBLEON(sel, selmon) || sel->isfullscreen
-			|| client_get_parent(sel) || seat->keyboard_state.focused_surface != client_surface(sel)
-			|| (swap && (sel->isfloating || (layout(selmon)->arrange != tile
-				&& layout(selmon)->arrange != centeredmaster))))
-		return NULL;
 	if (!dwl_dir_search_init(&search, dir, sel->id, clientrect(sel), DIRECTION_WRAP))
 		return NULL;
 	wl_list_for_each(c, &clients, link) {
@@ -2281,19 +2278,46 @@ neighbor(DwlDirection dir, int swap)
 	return NULL;
 }
 
+static ActionResult
+dispatchdirection(DirectionAction action)
+{
+	Client *target, *sel = focused_client;
+	int swap = action.kind == ActionSwap;
+
+	if (locked || exclusivekeyboard() || grabc || seat->drag || resize_owner
+			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat))
+		return ActionBlocked;
+	if (!action.client_id || !sel || sel->id != action.client_id
+			|| !VISIBLEON(sel, selmon) || !selmon->wlr_output->enabled
+			|| !client_surface(sel)->mapped || (unsigned)action.direction > DWL_DIR_DOWN)
+		return ActionInvalidTarget;
+	if (sel->isfullscreen || client_get_parent(sel)
+			|| seat->keyboard_state.focused_surface != client_surface(sel)
+			|| (swap && (sel->isfloating || (layout(selmon)->arrange != tile
+				&& layout(selmon)->arrange != centeredmaster))))
+		return ActionBlocked;
+	if (!(target = neighbor(action.direction, swap)))
+		return ActionUnchanged;
+	if (swap)
+		swaptiles(target);
+	else
+		focusclient(target, NULL, 1);
+	return swap || focused_client != sel ? ActionChanged : ActionUnchanged;
+}
+
 void
 focusdir(const Arg *arg)
 {
-	Client *c = neighbor(arg->i, 0);
-	if (c)
-		focusclient(c, NULL, 1);
+	dispatchdirection((DirectionAction){ ActionFocus, focused_client ? focused_client->id : 0, arg->i });
 }
 
 void
 swapdir(const Arg *arg)
 {
-	swaptiles(neighbor(arg->i, 1));
+	dispatchdirection((DirectionAction){ ActionSwap, focused_client ? focused_client->id : 0, arg->i });
 }
+
+#include "src/ipc/queries.h"
 
 static void
 swaptiles(Client *other)
@@ -3365,6 +3389,9 @@ run(char *startup_cmd)
 	 * master, etc */
 	if (!wlr_backend_start(backend))
 		die("startup: backend_start");
+
+	if (!ipc_start(event_loop, socket, controlrequest))
+		wlr_log(WLR_ERROR, "Control socket unavailable");
 
 	/* Now that the socket exists and the backend is started, run the startup command */
 	if (startup_cmd) {

@@ -1,4 +1,5 @@
 """Exercise keyboard precedence on a private headless display."""
+import json
 import os
 from pathlib import Path
 import select
@@ -30,6 +31,15 @@ def build():
                  ["tests/focus/probe.c", f"tests/focus/{role}.c", *sources[:-1]])
         sp.run(["cc", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
                 "-I", root, *files, *flags, "-o", root / role], check=True)
+
+
+def denied(request, reason):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+        peer.settimeout(3)
+        peer.connect(str(root / "dwl-wayland-0.sock"))
+        peer.send(b"v1 " + request)
+        check(json.loads(peer.recv(65536)) == {"ok": False, "error": reason},
+              f"unexpected IPC access for {request}")
 
 
 def press(*keys):
@@ -92,7 +102,10 @@ def exercise():
     press("alt+2", "alt+j", "alt+s", "alt+a", "1")
     check(report(layer) == (1, 0, 5), "exclusive overlay missed keys")
     check(field("tags", 3) == "1", "exclusive keys switched tags")
+    denied(b"focus 1 left", "blocked")
     lock = start("lock")
+    denied(b"clients", "locked")
+    denied(b"swap 1 right", "locked")
     press("alt+2", "alt+j", "alt+s", "alt+a", "1")
     check(report(lock) == (1, 0, 5), "lock missed keys")
     check(report(layer) == (0, 1, 5), "key leaked through lock")
@@ -111,6 +124,7 @@ def exercise():
     press("alt+2", "alt+s", "1")
     check(report(dialog) == (0, 2, 2), "dialog received keys after locker exit")
     check(field("tags", 3) == "1", "locker exit re-enabled shortcuts")
+    denied(b"clients", "locked")
     replacement = start("lock")
     press("1")
     check(report(replacement) == (1, 0, 1), "replacement locker missed input")

@@ -16,14 +16,23 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
-HEADERS = src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
+SRC = dwl.c src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
+HEADERS = src/actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
-all: dwl
+all: dwl dwlctl
 
-.PHONY: check check-focus check-swallow check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
+.PHONY: check check-ipc check-focus check-swallow check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
+dwlctl: src/ipc/dwlctl.c src/ipc/protocol.h src/layouts/direction.h
+	$(CC) $(CPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS) src/ipc/dwlctl.c $(LDFLAGS) -o $@
+check-ipc: dwl dwlctl
+	python3 tests/ipc/test_ctl.py ./dwlctl
+	python3 tests/ipc/check.py ./dwl ./dwlctl
 check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	for test in parse json; do \
+		$(CC) -Isrc/ipc $(DWLDEVCFLAGS) $(CFLAGS) tests/ipc/test_$$test.c src/ipc/$$test.c $(LDFLAGS) -o "$$dir/$$test"; \
+		"$$dir/$$test"; \
+	done; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
 	"$$dir/master"; \
 	$(CC) -Isrc/layouts $(DWLDEVCFLAGS) $(CFLAGS) tests/split/test_split.c src/layouts/split.c $(LDFLAGS) -lm -o "$$dir/split"; \
@@ -103,7 +112,7 @@ xdg-shell-protocol.h:
 config.h:
 	cp config.def.h $@
 clean:
-	rm -f dwl *.o *-protocol.h
+	rm -f dwl dwlctl *.o *-protocol.h
 
 dist: clean
 	mkdir -p dwl-$(VERSION)
@@ -113,11 +122,11 @@ dist: clean
 	tar -caf dwl-$(VERSION).tar.gz dwl-$(VERSION)
 	rm -rf dwl-$(VERSION)
 
-install: dwl
+install: dwl dwlctl
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	rm -f $(DESTDIR)$(PREFIX)/bin/dwl
-	cp -f dwl $(DESTDIR)$(PREFIX)/bin
-	chmod 755 $(DESTDIR)$(PREFIX)/bin/dwl
+	rm -f $(DESTDIR)$(PREFIX)/bin/dwl $(DESTDIR)$(PREFIX)/bin/dwlctl
+	cp -f dwl dwlctl $(DESTDIR)$(PREFIX)/bin
+	chmod 755 $(DESTDIR)$(PREFIX)/bin/dwl $(DESTDIR)$(PREFIX)/bin/dwlctl
 	mkdir -p $(DESTDIR)$(MANDIR)/man1
 	cp -f dwl.1 $(DESTDIR)$(MANDIR)/man1
 	chmod 644 $(DESTDIR)$(MANDIR)/man1/dwl.1
@@ -125,5 +134,5 @@ install: dwl
 	cp -f dwl.desktop $(DESTDIR)$(DATADIR)/wayland-sessions/dwl.desktop
 	chmod 644 $(DESTDIR)$(DATADIR)/wayland-sessions/dwl.desktop
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/dwl $(DESTDIR)$(MANDIR)/man1/dwl.1 \
+	rm -f $(DESTDIR)$(PREFIX)/bin/dwl $(DESTDIR)$(PREFIX)/bin/dwlctl $(DESTDIR)$(MANDIR)/man1/dwl.1 \
 		$(DESTDIR)$(DATADIR)/wayland-sessions/dwl.desktop

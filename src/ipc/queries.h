@@ -1,0 +1,157 @@
+/* Compositor-side v1 adapters. Included by dwl.c after the configuration. */
+#include "json.h"
+#include "server.h"
+
+static const char *
+bindingname(const Key *key)
+{
+#define BINDING(fn) if (key->func == fn) return #fn
+	BINDING(focusdir);
+	BINDING(swapdir);
+	BINDING(spawn);
+	BINDING(focusstack);
+	BINDING(incnmaster);
+	BINDING(setmfact);
+	BINDING(zoom);
+	BINDING(view);
+	BINDING(toggleview);
+	BINDING(tag);
+	BINDING(toggletag);
+	BINDING(killclient);
+	BINDING(setlayout);
+	BINDING(togglefloating);
+	BINDING(togglefullscreen);
+	BINDING(focusmon);
+	BINDING(tagmon);
+	BINDING(quit);
+	BINDING(chvt);
+	BINDING(runorraise);
+	BINDING(toggleontop);
+	BINDING(resizemode);
+	BINDING(resizearrow);
+	BINDING(minimize);
+	BINDING(togglesticky);
+	BINDING(togglemaximized);
+	BINDING(setweight);
+	BINDING(floatkey);
+	BINDING(togglegaps);
+	BINDING(togglescratch);
+#undef BINDING
+	return "custom";
+}
+
+static void
+writebindings(struct json *j)
+{
+	const Key *sets[] = { keys, layoutkeys, resizekeys };
+	const Key *ends[] = { END(keys), END(layoutkeys), END(resizekeys) };
+	const Key *k, *earlier;
+	char name[128];
+	size_t i;
+	int first = 1;
+
+	for (i = 0; i < LENGTH(sets); i++) {
+		for (k = sets[i]; k < ends[i] && !j->failed; k++) {
+			if (!k->func)
+				continue;
+			if (sets[i] == layoutkeys) {
+				for (earlier = keys; earlier < END(keys); earlier++)
+					if (earlier->func && CLEANMASK(earlier->mod) == CLEANMASK(k->mod)
+							&& earlier->keysym == k->keysym)
+						break;
+				if (earlier != END(keys))
+					continue;
+			}
+			json_printf(j, "%s{\"mode\":\"%s\",\"modifiers\":%u,\"key\":",
+					first ? "" : ",", sets[i] == resizekeys ? "resize" : "normal", k->mod);
+			json_string(j, xkb_keysym_get_name(k->keysym, name, sizeof(name)) > 0 ? name : "");
+			json_printf(j, ",\"action\":\"%s\"}", bindingname(k));
+			first = 0;
+		}
+	}
+}
+
+static void
+writebox(struct json *j, struct wlr_box b)
+{
+	json_printf(j, "{\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}", b.x, b.y, b.width, b.height);
+}
+
+static void
+controlrequest(const struct ipc_request *request, struct json *j)
+{
+	Client *c;
+	Monitor *m;
+	ActionResult result;
+	int first = 1;
+	const char *field;
+
+	if (request->op == IPC_CAPABILITIES) {
+		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
+				"\"tags\",\"bindings\",\"capabilities\"],\"actions\":[\"focus\",\"swap\"]}");
+		return;
+	}
+	if (locked) {
+		json_printf(j, "{\"ok\":false,\"error\":\"locked\"}");
+		return;
+	}
+	if (request->op == IPC_SWAP || request->op == IPC_FOCUS) {
+		result = dispatchdirection((DirectionAction){
+			request->op == IPC_SWAP ? ActionSwap : ActionFocus, request->id, request->direction });
+		if (result == ActionBlocked || result == ActionInvalidTarget)
+			json_printf(j, "{\"ok\":false,\"error\":\"%s\"}",
+					result == ActionBlocked ? "blocked" : "invalid_target");
+		else
+			json_printf(j, "{\"ok\":true,\"changed\":%s}", result == ActionChanged ? "true" : "false");
+		return;
+	}
+
+	field = request->op == IPC_CLIENTS ? "clients" : request->op == IPC_OUTPUTS ? "outputs"
+			: request->op == IPC_TAGS ? "tags" : "bindings";
+	json_printf(j, "{\"ok\":true,\"pending\":%s,\"%s\":[",
+			transaction_idle || transaction_waiting ? "true" : "false", field);
+	if (request->op == IPC_BINDINGS) {
+		writebindings(j);
+	} else if (request->op == IPC_CLIENTS) {
+		wl_list_for_each(c, &clients, link) {
+			if (j->failed)
+				break;
+			json_printf(j, "%s{\"id\":\"%"PRIu64"\",\"output\":", first ? "" : ",", c->id);
+			if (c->mon)
+				json_printf(j, "\"%"PRIu64"\"", c->mon->id);
+			else
+				json_printf(j, "null");
+			json_printf(j, ",\"app_id\":");
+			json_string(j, client_get_appid(c));
+			json_printf(j, ",\"title\":");
+			json_string(j, client_get_title(c));
+			json_printf(j, ",\"tags\":%u,\"focused\":%s,\"visible\":%s,\"floating\":%s,"
+					"\"fullscreen\":%s,\"minimized\":%s,\"geometry\":", c->tags,
+					c == focused_client ? "true" : "false", VISIBLEON(c, c->mon) ? "true" : "false",
+					c->isfloating ? "true" : "false", c->isfullscreen ? "true" : "false",
+					c->minimized ? "true" : "false");
+			writebox(j, c->current);
+			json_printf(j, "}");
+			first = 0;
+		}
+	} else {
+		wl_list_for_each(m, &mons, link) {
+			json_printf(j, "%s{\"%s\":\"%"PRIu64"\"", first ? "" : ",",
+					request->op == IPC_OUTPUTS ? "id" : "output", m->id);
+			if (request->op == IPC_OUTPUTS) {
+				json_printf(j, ",\"name\":");
+				json_string(j, m->wlr_output->name);
+				json_printf(j, ",\"enabled\":%s,\"selected\":%s,\"geometry\":",
+						m->wlr_output->enabled ? "true" : "false", m == selmon ? "true" : "false");
+				writebox(j, m->m);
+			} else {
+				json_printf(j, ",\"count\":%u,\"current\":%u,\"previous\":%u,\"layout\":",
+						m->views.tag_count, m->views.cur.mask, m->views.prev.mask);
+				json_string(j, layout(m)->symbol);
+			}
+			json_printf(j, "}");
+			first = 0;
+		}
+	}
+	json_printf(j, "]}");
+}
