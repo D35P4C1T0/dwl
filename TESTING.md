@@ -125,3 +125,22 @@ usable output and restoring preserved the committed split.
 These checks exercise compositor shortcuts. Client-initiated maximize and
 minimize requests, physical output hotplug and exclusive-input precedence
 still need dedicated tests.
+
+### M1 launch, stacking and terminal swallowing
+
+With shipped defaults on Linux, run `make check-swallow check-pointer`,
+`tests/input/vkb.sh --profiles --scratch ./dwl` and
+`tests/outputs/m1-exit.sh --scratch`. These checks use private headless
+sessions, Python 3, Foot and grim. The swallowing test uses Foot's
+`colors-dark.background` option to distinguish the child in captures.
+It tests the default binary and a temporary build with swallowing enabled.
+The ancestry unit suite includes a 65-generation process chain to check
+the traversal limit.
+
+At 25161e8 all four clean matrix lanes passed. The pointer, swallowing
+and two-output scratchpad checks also passed under ASan/UBSan. The
+scratchpad retained its size, centered on both outputs, restored focus
+and respected fullscreen. The launcher test counted one spawn across
+minimize and tag recall. The pinned window remained visible above a
+maximized client and yielded to fullscreen. These scenarios do not cover
+physical hotplug, mixed scales, lock surfaces or exclusive layer input.

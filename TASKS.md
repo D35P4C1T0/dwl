@@ -144,11 +144,17 @@ actions in 6b7fe79 and resize mode and integration checks in 52f8a63.
 The M1 two-output scenario passed. All workers are available. See PLAN.md
 for remaining window actions and focus precedence coverage.
 
-## M1 launch and stacking
+## M1 launch and stacking (integrated)
 
 Use existing isolated worktrees, branches task/A1f, task/B1f and task/C1f from this card commit. No shared wiring. Prefer small additions to existing harnesses.
 
-- **L1f (active)** Lead owns optional terminal swallowing, always-on-top, run-or-raise, scratchpad integration and checks.
-- **A1f (active)** Only src/ancestry.[ch] and tests/ancestry/test_ancestry.c. Implement int process_descends_from(pid_t child, pid_t ancestor) for opt-in terminal swallowing. Linux /proc parent traversal bounded to 64, handle stat names containing spaces, parentheses and newline, invalid or equal PIDs, failures and non-Linux return false. No shell, no wlroots. Concise strict tests using fork, ensure cleanup. Advisory placement only.
-- **B1f (active)** Only tests/windows/swallow.py. Concise (<180 lines) private headless test using two native Foot clients, one spawning another as child. Accept explicit dwl binary built with -DSWALLOW_TERMINALS=1. Outer app ID foot, child app ID swallow-child. Check child fills output (smart borders, grim ppm), terminal returns on child exit and remains usable. Also support --disabled to verify default two tiles. Private runtime, no interactive shell, bounded cleanup. Test disabled on base.
-- **C1f (active)** Only tests/outputs/m1-exit.sh and tests/outputs/README.md. Extend existing test with optional --scratch flag using real Foot with private wrapper that runs sleep. Verify Alt+s shows centered scratch on MON1, hides restoring previous focus, Alt+period then Alt+s recalls same single instance on MON2, hide restores MON2 focus, no duplicate spawn. Include fullscreen refusal if feasible (temporary vkb key e). Use existing harness, test on base, limit diff to relevant pieces.
+- **L1f (integrated)** Lead owns optional terminal swallowing, always-on-top, run-or-raise, scratchpad integration and checks.
+- **A1f (integrated)** Only src/ancestry.[ch] and tests/ancestry/test_ancestry.c. Implement int process_descends_from(pid_t child, pid_t ancestor) for opt-in terminal swallowing. Linux /proc parent traversal bounded to 64, handle stat names containing spaces, parentheses and newline, invalid or equal PIDs, failures and non-Linux return false. No shell, no wlroots. Concise strict tests using fork, ensure cleanup. Advisory placement only.
+- **B1f (integrated)** Only tests/windows/swallow.py. Concise (<180 lines) private headless test using two native Foot clients, one spawning another as child. Accept explicit dwl binary built with -DSWALLOW_TERMINALS=1. Outer app ID foot, child app ID swallow-child. Check child fills output (smart borders, grim ppm), terminal returns on child exit and remains usable. Also support --disabled to verify default two tiles. Private runtime, no interactive shell, bounded cleanup. Test disabled on base.
+- **C1f (integrated)** Only tests/outputs/m1-exit.sh and tests/outputs/README.md. Extend existing test with optional --scratch flag using real Foot with private wrapper that runs sleep. Verify Alt+s shows centered scratch on MON1, hides restoring previous focus, Alt+period then Alt+s recalls same single instance on MON2, hide restores MON2 focus, no duplicate spawn. Include fullscreen refusal if feasible (temporary vkb key e). Use existing harness, test on base, limit diff to relevant pieces.
+
+All three workers started from d3251cd. A1f a4f0df9 landed as 48bffa5,
+B1f 0d76f4c as 8cfe8bc and C1f facf18c as 8d111c0. L1f added launch
+and pinning in f3f9f22, swallowing and geometry checks in 25161e8.
+Workers are available. M1 still needs dedicated lock, transient dialog
+and exclusive layer checks before closing the focus precedence card.

@@ -52,7 +52,7 @@ Each milestone should leave a usable compositor. Ship features in small changes 
 - [x] Implement directional focus and swap with deterministic geometry scoring, explicit monitor crossing, and configurable wrapping. Add pointer adjustment of splits and a drop preview for tiled drag and drop.
 - [x] Add keyboard resize mode.
 - [x] Add named scratchpads outside the public tag mask, sticky windows, minimize/restore and maximize/restore.
-- [ ] Add general run-or-raise, always-on-top for picture-in-picture and optional terminal swallowing. Verify scratchpad focus and geometry restoration across outputs.
+- [x] Add general run-or-raise, always-on-top for picture-in-picture and optional terminal swallowing. Verify scratchpad focus and geometry restoration across outputs.
 - [ ] Define fullscreen, modal dialog, lock, and exclusive layer precedence. A scratchpad or focus shortcut must never cross the lock surface.
 
 **Tag contract** — A single tag owns its preferences. When multiple tags are visible, retain the current primary tag while visible, otherwise choose the lowest selected bit. Use a separate all-tags profile. Normalize masks with `TAGMASK` before comparison. Never shift by a negative count or use a sentinel as an array index. Preserve the previous mask and primary tag for Alt+Tab. Render each multi-tag client once.

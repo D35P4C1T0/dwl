@@ -83,6 +83,8 @@ tags has its own profile. Alt+Tab restores the previous view.
 | Alt + U or Alt + T | Select centered or ordinary master layout |
 | Alt + minus, equals, or backslash | Decrease, increase, or reset the focused tile's row weight |
 | Alt + S | Launch, raise, or hide the scratch terminal |
+| Alt + A | Launch Foot or focus an existing instance |
+| Alt + O | Toggle always-on-top, floating the window while pinned |
 | Alt + R | Enter or finish keyboard resize mode for a tile |
 | Alt + Z | Minimize the focused window |
 | Alt + Shift + Z | Restore the last minimized window in this view |
@@ -115,6 +117,30 @@ Restore skips windows that have closed. Sticky windows keep their original
 tags and floating or tiled state. Unpinning from another tag can therefore
 hide the window. Maximize respects panels and restores the previous tiling
 position or floating box. Scratchpads have their own visibility controls.
+
+For picture-in-picture, use Alt+O to pin the window and Alt+V to keep
+it visible across tags. Unpinning returns a previously tiled window to
+tiling. Panels, fullscreen windows and the lock screen stay above pins.
+
+Alt+A prefers a visible matching window, then one on the current output,
+with recent focus breaking ties. It restores minimized matches and switches
+to the window's output and lowest assigned tag when needed. To configure
+other apps, define `LAUNCHERS` using the same entry format as `SCRATCHPADS`
+below and bind `runorraise` with the zero-based index. Use an exact Wayland
+app ID or X11 class. A launch can be retried after three seconds if no
+matching window appears.
+
+### Optional terminal swallowing
+
+Define `SWALLOW_TERMINALS` as `1` in `config.h` and rebuild to let a
+native Wayland application launched by a focused, tiled Foot terminal
+temporarily occupy its tile. The terminal returns when that window closes.
+Set `TERMINAL_APPID` to a different exact terminal app ID if needed.
+This option defaults to off. It uses Linux process ancestry, so applications
+launched through an unrelated server may open normally. Explicit tag rules,
+floating windows, dialogs and other instances of the terminal are excluded.
+
+### Scratchpads
 
 Changing views hides scratchpads. Even the all-tags view keeps them
 hidden until recalled. The default uses Foot with app ID `dwl-scratch`.

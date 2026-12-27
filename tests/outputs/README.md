@@ -19,15 +19,15 @@ Repeatable private headless integration test implementing the `PLAN.md` M1 exit 
 Same dependencies already required to build `dwl` and `tests/input/vkb.sh`:
 - `bash`, `env`, `make`, `mktemp`, `chmod`, `rm`, `cp`, `kill`, `awk`, `tail`, `grep`, `sleep` (optional `setsid`)
 - `${CC:-cc}`, `pkg-config`, `wayland-scanner`, `wlroots-0.21`, `wayland-server`, `wayland-client`, `wayland-protocols`, `xkbcommon`, `libinput`
-- Reuses `tests/input/vkb-send.c` (injecting temporary key `e` into a private copy if absent when `--scratch` is enabled) and `tests/smoke/smoke-client.c`.
-- Optional `--scratch` flag also requires `foot` and `wc`.
+- Reuses `tests/input/vkb-send.c` and `tests/smoke/smoke-client.c`.
+- Optional `--scratch` flag also requires `foot`, `wc`, Python 3 and `grim` to check the centered border and equal dimensions on both outputs.
 
 ## Usage
 
 ```sh
 ./tests/outputs/m1-exit.sh
 
-# Include cross-output scratchpad & fullscreen refusal (requires foot):
+# Include cross-output scratchpad & fullscreen refusal (Foot, grim and Python 3)
 ./tests/outputs/m1-exit.sh --scratch
 
 # With sanitizers on the temporary 31-tag dwl build:
