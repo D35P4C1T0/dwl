@@ -110,7 +110,7 @@ xdg-shell-protocol.h:
 		$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml $@
 
 config.h:
-	cp config.def.h $@
+	test -e $@ || cp config.def.h $@
 clean:
 	rm -f dwl dwlctl *.o *-protocol.h
 
