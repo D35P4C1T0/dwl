@@ -1738,7 +1738,7 @@ focusclient(Client *c, LayerSurface *l, int lift)
 
 	if (focused_client && focused_client != c && !(c && client_is_unmanaged(c))) {
 		struct wlr_surface *s = client_surface(focused_client);
-		if (c)
+		if (c || !l)
 			client_set_border_color(focused_client, bordercolor);
 		if (s && s->mapped)
 			client_activate_surface(s, 0);
