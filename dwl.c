@@ -82,6 +82,7 @@
 #include "src/layouts/master.h"
 #include "src/layouts/direction.h"
 #include "src/render/pacing.h"
+#include "src/render/dim.h"
 #include "src/tags.h"
 
 /* macros */
@@ -126,6 +127,7 @@ typedef struct {
 	Monitor *mon;
 	struct wlr_scene_tree *scene;
 	uint64_t id; /* valid only while mapped and managed */
+	struct render_dim dim;
 	struct wlr_scene_rect *border[4]; /* top, bottom, left, right */
 	struct wlr_scene_tree *scene_surface;
 	struct wl_list link;
@@ -553,6 +555,9 @@ static struct wlr_xwayland *xwayland;
 #define SMART_GAPS 1
 #endif
 
+#ifndef DIM_INACTIVE
+#define DIM_INACTIVE 0.15f
+#endif
 #ifndef DIRECTION_WRAP
 #define DIRECTION_WRAP 0
 #endif
@@ -646,6 +651,11 @@ applygeom(Client *c)
 			: LyrTile]);
 
 	c->current = c->geom;
+	if (c->dim.node) {
+		render_dim_set_box(&c->dim, c->bw, c->bw,
+				c->geom.width - 2 * (int)c->bw, c->geom.height - 2 * (int)c->bw);
+		render_dim_set_enabled(&c->dim, c != focused_client && !c->isfullscreen);
+	}
 	if (c->snapshot) {
 		wlr_scene_node_destroy(c->snapshot);
 		c->snapshot = NULL;
@@ -1887,6 +1897,7 @@ focusclient(Client *c, LayerSurface *l, int lift)
 
 	if (focused_client && focused_client != c && !(c && client_is_unmanaged(c))) {
 		struct wlr_surface *s = client_surface(focused_client);
+		render_dim_set_enabled(&focused_client->dim, !focused_client->isfullscreen);
 		if (c || !l)
 			client_set_border_color(focused_client, bordercolor);
 		if (s && s->mapped)
@@ -1912,8 +1923,10 @@ focusclient(Client *c, LayerSurface *l, int lift)
 	client_activate_surface(surface, 1);
 	motionnotify(0, NULL, 0, 0, 0, 0);
 
-	if (!client_is_unmanaged(c))
+	if (!client_is_unmanaged(c)) {
 		focused_client = c;
+		render_dim_set_enabled(&c->dim, false);
+	}
 }
 
 static DwlRect
@@ -2327,6 +2340,10 @@ mapnotify(struct wl_listener *listener, void *data)
 				c->isurgent ? urgentcolor : bordercolor);
 		c->border[i]->node.data = c;
 	}
+
+	if (DIM_INACTIVE > 0 && !render_dim_init(&c->dim, c->scene,
+			(const float[]){ 0, 0, 0, DIM_INACTIVE }))
+		wlr_log(WLR_ERROR, "could not initialize inactive dimming");
 
 	/* Initialize client geometry with room for border */
 	c->geom.width += 2 * c->bw;
@@ -2915,8 +2932,11 @@ resize(Client *c, struct wlr_box geo, int interact)
 	 * instead of buffers with the new size at the old position. */
 	if (c->resize_serial) {
 		if (!c->snapshot && c->scene->node.enabled
-				&& (c->snapshot = snapshot(&c->scene_surface->node, c->scene, c)))
+				&& (c->snapshot = snapshot(&c->scene_surface->node, c->scene, c))) {
 			wlr_scene_node_set_enabled(&c->scene_surface->node, 0);
+			if (c->dim.node)
+				wlr_scene_node_raise_to_top(&c->dim.node->node);
+		}
 		/* The scene graph doesn't send frame done events to hidden
 		 * surfaces, but the client may be waiting for one to redraw */
 		client_send_frame_done(c);
@@ -3783,6 +3803,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 	if (!client_is_unmanaged(c)) {
 		wlr_log(WLR_DEBUG, "client %"PRIu64" unmapped", c->id);
 		c->id = 0;
+		/* Do not clone the overlay as a pickable buffer in the unmap ghost. */
+		render_dim_destroy(&c->dim);
 		/* Keep showing the client until the transaction rearranging the
 		 * remaining ones is applied, to not show a gap */
 		if ((ghost = snapshot(&c->scene->node, c->scene->node.parent, NULL))) {
@@ -4243,6 +4265,9 @@ main(int argc, char *argv[])
 					"  Alt+P            Launch an application\n"
 					"  Alt+Shift+Enter  Open Foot\n"
 					"  Alt+1..9         Switch tags\n"
+					"  Alt+Arrows       Focus a neighbor\n"
+					"  Alt+Shift+Arrows Swap tiles\n"
+					"  Alt+G            Toggle gaps for this tag\n"
 					"  Alt+Shift+C      Close window\n"
 					"  Alt+Shift+Q      Exit dwl");
 			return EXIT_SUCCESS;

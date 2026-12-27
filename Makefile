@@ -16,12 +16,12 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/layouts/direction.c src/tags.c src/layouts/master.c src/render/pacing.c
-HEADERS = src/layouts/direction.h src/tags.h src/layouts/master.h src/render/pacing.h
+SRC = dwl.c src/render/dim.c src/layouts/direction.c src/tags.c src/layouts/master.c src/render/pacing.c
+HEADERS = src/render/dim.h src/layouts/direction.h src/tags.h src/layouts/master.h src/render/pacing.h
 
 all: dwl
 
-.PHONY: check check-unit check-smoke-verify
+.PHONY: check check-input check-unit check-smoke-verify
 check-unit:
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -I. $(DWLDEVCFLAGS) $(CFLAGS) tests/layouts/master.c src/layouts/master.c $(LDFLAGS) -lm -o "$$dir/master"; \
@@ -31,7 +31,11 @@ check-unit:
 	$(CC) -Isrc $(DWLDEVCFLAGS) $(CFLAGS) tests/tags/test_tags.c src/tags.c $(LDFLAGS) -o "$$dir/tags"; \
 	"$$dir/tags"; \
 	$(CC) -Isrc/render $(DWLDEVCFLAGS) $(CFLAGS) tests/pacing/test_pacing.c src/render/pacing.c $(LDFLAGS) -o "$$dir/pacing"; \
-	"$$dir/pacing"
+	"$$dir/pacing"; \
+	$(CC) -Isrc/render $(DWLCFLAGS) tests/dim/test_dim.c src/render/dim.c $(LDFLAGS) $(LDLIBS) -o "$$dir/dim"; \
+	"$$dir/dim"
+check-input: dwl
+	./tests/input/vkb.sh --profiles ./dwl
 check-smoke-verify: dwl
 	./tests/smoke/verify.sh ./dwl
 check: dwl check-unit

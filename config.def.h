@@ -4,6 +4,7 @@
                         ((hex >> 8) & 0xFF) / 255.0f, \
                         (hex & 0xFF) / 255.0f }
 /* appearance */
+#define DIM_INACTIVE 0.15f /* black overlay opacity, 0 disables */
 #define DIRECTION_WRAP 0 /* wrap directional navigation within an output */
 #define INNER_GAP 6
 #define OUTER_GAP 8

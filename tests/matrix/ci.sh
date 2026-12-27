@@ -256,7 +256,7 @@ run_lane "native" "
 	cd \"\$NATIVE_DIR\"
 	make -j'$JOBS'
 	ldd ./dwl | grep -F 'libwlroots-0.21'
-	make check
+	make check check-input
 	make check-smoke-verify
 "
 
