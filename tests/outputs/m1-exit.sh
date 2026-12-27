@@ -19,6 +19,7 @@ esac
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 
 JOBS="4"
+CHECK_SCRATCH=0
 STARTUP_TIMEOUT="5"
 STEP_TIMEOUT="3"
 SHUTDOWN_TIMEOUT="5"
@@ -33,6 +34,7 @@ DWL_PID=""
 DWL_HAS_PGID=0
 CLIENT_A_PID=""
 CLIENT_B_PID=""
+CLIENT_M2_PID=""
 HAS_SETSID=0
 SOCK=""
 MON1=""
@@ -49,6 +51,7 @@ usage() {
 Usage: tests/outputs/m1-exit.sh [OPTIONS]
 
 Options:
+  --scratch                Also verify cross-output scratchpad (Foot) and fullscreen refusal
   --jobs N                 Parallel make jobs for temporary 31-tag build (default: 4)
   --cflags FLAGS           Extra CFLAGS passed to temporary dwl build
   --ldflags FLAGS          Extra LDFLAGS passed to temporary dwl build
@@ -101,6 +104,8 @@ cleanup() {
 		return
 	fi
 	CLEANED_UP=1
+	terminate_pid "$CLIENT_M2_PID" 0
+	CLIENT_M2_PID=""
 	terminate_pid "$CLIENT_B_PID" 0
 	CLIENT_B_PID=""
 	terminate_pid "$CLIENT_A_PID" 0
@@ -146,6 +151,8 @@ fail_test() {
 
 while [ $# -gt 0 ]; do
 	case "$1" in
+		--scratch)
+			CHECK_SCRATCH=1; shift ;;
 		--jobs)
 			[ $# -ge 2 ] || { usage >&2; exit 2; }
 			JOBS="$2"; shift 2 ;;
@@ -198,6 +205,12 @@ CLI_SRC="$REPO_ROOT/tests/smoke/smoke-client.c"
 for f in "$XDG_XML" "$VKB_XML" "$VKB_SRC" "$CLI_SRC" "$REPO_ROOT/config.def.h" "$REPO_ROOT/Makefile"; do
 	[ -r "$f" ] || die "missing required file: $f"
 done
+REAL_FOOT=""
+if [ "$CHECK_SCRATCH" -eq 1 ]; then
+	REAL_FOOT=$(command -v foot 2>/dev/null || true)
+	[ -n "$REAL_FOOT" ] && [ -x "$REAL_FOOT" ] || die "missing required tool for --scratch: foot"
+	command -v wc >/dev/null 2>&1 || die "missing required tool for --scratch: wc"
+fi
 command -v setsid >/dev/null 2>&1 && HAS_SETSID=1
 
 STARTUP_MS=$(parse_timeout_ms "$STARTUP_TIMEOUT" "--startup-timeout")
@@ -244,6 +257,16 @@ make "${MAKE_ARGS[@]}" dwl >"$LOGDIR/build.log" 2>&1 || fail_test "failed to bui
 DWL_BIN="$SRCDIR/dwl"
 
 # Build the keyboard and native Wayland clients in the private directory.
+VKB_BUILD_SRC="$VKB_SRC"
+if [ "$CHECK_SCRATCH" -eq 1 ] && ! grep -q '"e"' "$VKB_SRC"; then
+	VKB_BUILD_SRC="$BUILDDIR/vkb-send.c"
+	awk '
+		{ print }
+		!done && /key_table\[\] = \{/ { print "\t{ \"e\", KEY_E },"; done = 1 }
+		END { if (!done) exit 1 }
+	' "$VKB_SRC" >"$VKB_BUILD_SRC" || fail_test "failed to inject key e into temporary vkb-send.c"
+fi
+
 "$SCANNER" client-header "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.h" \
 	>>"$LOGDIR/build.log" 2>&1 || fail_test "wayland-scanner vkb header failed"
 "$SCANNER" private-code "$VKB_XML" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
@@ -258,7 +281,7 @@ DWL_BIN="$SRCDIR/dwl"
 	-Werror=strict-prototypes -Werror=implicit -Werror=return-type \
 	-Werror=incompatible-pointer-types \
 	-I"$BUILDDIR" $(pkg-config --cflags wayland-client xkbcommon) \
-	"$VKB_SRC" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
+	"$VKB_BUILD_SRC" "$BUILDDIR/virtual-keyboard-unstable-v1-client-protocol.c" \
 	$(pkg-config --libs wayland-client xkbcommon) \
 	-o "$BUILDDIR/vkb-send" >>"$LOGDIR/build.log" 2>&1 || fail_test "failed to compile vkb-send"
 
@@ -286,6 +309,17 @@ CLEAN_ENV=(
 for var in LD_LIBRARY_PATH ASAN_OPTIONS UBSAN_OPTIONS LSAN_OPTIONS; do
 	[ -n "${!var:-}" ] && CLEAN_ENV+=("$var=${!var}")
 done
+
+if [ "$CHECK_SCRATCH" -eq 1 ]; then
+	CLEAN_ENV[0]="PATH=$BUILDDIR:$PATH"
+	CLEAN_ENV+=("REAL_FOOT=$REAL_FOOT")
+	cat >"$BUILDDIR/foot" <<'STUB'
+#!/bin/sh
+echo launch >>"$HOME/launches"
+exec "$REAL_FOOT" -c /dev/null "$@" sleep 30
+STUB
+	chmod 0755 "$BUILDDIR/foot"
+fi
 
 DWL_CMD=("$DWL_BIN")
 [ "$DWL_DEBUG" -eq 1 ] && DWL_CMD+=("-d")
@@ -362,34 +396,39 @@ while [ "$waited" -lt "$STEP_MS" ]; do
 done
 [ -n "$MON1" ] && [ -n "$MON2" ] || fail_test "did not observe two headless outputs in status"
 
-# Read latest state for an output: "selmon|mask|occ|layout|appid"
+# Read latest state for an output: "selmon|mask|occ|layout|appid|floating|fullscreen"
 mon_state() {
 	awk -v out="$1" '
-		$1 == out && $2 == "selmon" { sel = $3 }
-		$1 == out && $2 == "tags"   { occ = $3; mask = $4 }
-		$1 == out && $2 == "layout" { lay = $3 }
-		$1 == out && $2 == "appid"  { app = (NF >= 3 ? $3 : "") }
-		END { printf "%s|%s|%s|%s|%s\n", sel, mask, occ, lay, app }
+		$1 == out && $2 == "selmon"     { sel = $3 }
+		$1 == out && $2 == "tags"       { occ = $3; mask = $4 }
+		$1 == out && $2 == "layout"     { lay = $3 }
+		$1 == out && $2 == "appid"      { app = (NF >= 3 ? $3 : "") }
+		$1 == out && $2 == "floating"   { flt = (NF >= 3 ? $3 : "") }
+		$1 == out && $2 == "fullscreen" { fs  = (NF >= 3 ? $3 : "") }
+		END { printf "%s|%s|%s|%s|%s|%s|%s\n", sel, mask, occ, lay, app, flt, fs }
 	' "$LOGDIR/dwl.stdout"
 }
 
 assert_mon() {
 	local out="$1" exp_sel="$2" exp_mask="$3" exp_lay="$4" exp_app="$5" label="$6"
-	local w=0 st sel mask occ lay app
+	local exp_flt="${7:-*}" exp_fs="${8:-*}"
+	local w=0 st sel mask occ lay app flt fs
 	while [ "$w" -lt "$STEP_MS" ]; do
 		kill -0 "$DWL_PID" 2>/dev/null || fail_test "compositor died before check '$label'"
 		st=$(mon_state "$out")
-		IFS='|' read -r sel mask occ lay app <<<"$st"
+		IFS='|' read -r sel mask occ lay app flt fs <<<"$st"
 		if { [ "$exp_sel" = "*" ] || [ "$sel" = "$exp_sel" ]; } &&
 		   { [ "$exp_mask" = "*" ] || [ "$mask" = "$exp_mask" ]; } &&
 		   { [ "$exp_lay" = "*" ] || [ "$lay" = "$exp_lay" ]; } &&
-		   { [ "$exp_app" = "*" ] || [ "$app" = "$exp_app" ]; }; then
+		   { [ "$exp_app" = "*" ] || [ "$app" = "$exp_app" ]; } &&
+		   { [ "$exp_flt" = "*" ] || [ "$flt" = "$exp_flt" ]; } &&
+		   { [ "$exp_fs"  = "*" ] || [ "$fs"  = "$exp_fs"  ]; }; then
 			return 0
 		fi
 		sleep 0.02
 		w=$((w + 20))
 	done
-	fail_test "$label ($out): expected sel=$exp_sel mask=$exp_mask lay=$exp_lay app=$exp_app, got sel=$sel mask=$mask lay=$lay app=$app (occ=$occ)"
+	fail_test "$label ($out): expected sel=$exp_sel mask=$exp_mask lay=$exp_lay app=$exp_app flt=$exp_flt fs=$exp_fs, got sel=$sel mask=$mask lay=$lay app=$app flt=$flt fs=$fs (occ=$occ)"
 }
 
 send_key() {
@@ -518,6 +557,77 @@ assert_mon "$MON2" 1 1 "><>" "" "MON2 tag 1 still floating"
 send_key "alt+9"
 assert_mon "$MON2" 1 "$TAG31" "[M]" "" "MON2 tag 31 still monocle"
 
+# --- Optional: cross-output single-instance scratchpad & fullscreen refusal ---
+if [ "$CHECK_SCRATCH" -eq 1 ]; then
+	spawn_client "m2-live" "$WORKDIR/m2.ready" "client-m2"
+	CLIENT_M2_PID="$SPAWNED_PID"
+	assert_mon "$MON2" 1 "$TAG31" "[1]" "m2-live" "client mapped on MON2 tag 31"
+
+	send_key "alt+comma"
+	send_key "alt+9"
+	assert_mon "$MON1" 1 "$TAG31" "[1]" "m1-live-a" "MON1 tag 31 focused before scratchpad"
+
+	# Fullscreen refusal before first launch: Alt+s must not spawn or show scratchpad.
+	send_key "alt+e"
+	assert_mon "$MON1" 1 "$TAG31" "*" "m1-live-a" "MON1 fullscreen on" "*" 1
+	send_key "alt+s"
+	env -i "${CLEAN_ENV[@]}" "WAYLAND_DISPLAY=$SOCK" \
+		"$CLI_BIN" --ping --timeout-ms "$STEP_MS" >/dev/null 2>&1 \
+		|| fail_test "compositor ping failed after fullscreen scratch refusal"
+	assert_mon "$MON1" 1 "$TAG31" "*" "m1-live-a" "scratch refused over MON1 fullscreen" "*" 1
+	[ ! -e "$WORKDIR/home/launches" ] || fail_test "scratchpad spawned while fullscreen"
+	send_key "alt+e"
+	assert_mon "$MON1" 1 "$TAG31" "*" "m1-live-a" "MON1 fullscreen off" "*" 0
+
+	# Show centered floating scratchpad on MON1, then hide restoring m1-live-a.
+	send_key "alt+s"
+	assert_mon "$MON1" 1 "$TAG31" "*" "dwl-scratch" "scratch shown on MON1" 1 0
+	[ "$(wc -l <"$WORKDIR/home/launches")" -eq 1 ] || fail_test "expected 1 scratchpad launch"
+
+	send_key "alt+s"
+	assert_mon "$MON1" 1 "$TAG31" "*" "m1-live-a" "scratch hidden restores MON1 focus"
+
+	# Switch to MON2, recall the same single scratchpad instance, then hide restoring m2-live.
+	send_key "alt+period"
+	assert_mon "$MON2" 1 "$TAG31" "[1]" "m2-live" "MON2 focused before recall"
+
+	send_key "alt+s"
+	assert_mon "$MON2" 1 "$TAG31" "*" "dwl-scratch" "scratch recalled on MON2" 1 0
+	assert_mon "$MON1" 0 "$TAG31" "*" "m1-live-a" "MON1 keeps m1-live-a after MON2 recall"
+	[ "$(wc -l <"$WORKDIR/home/launches")" -eq 1 ] || fail_test "duplicate scratchpad spawn on MON2"
+
+	send_key "alt+s"
+	assert_mon "$MON2" 1 "$TAG31" "*" "m2-live" "scratch hidden restores MON2 focus"
+
+	# Fullscreen refusal on MON2 for an already-existing scratchpad instance.
+	send_key "alt+e"
+	assert_mon "$MON2" 1 "$TAG31" "*" "m2-live" "MON2 fullscreen on" "*" 1
+	send_key "alt+s"
+	env -i "${CLEAN_ENV[@]}" "WAYLAND_DISPLAY=$SOCK" \
+		"$CLI_BIN" --ping --timeout-ms "$STEP_MS" >/dev/null 2>&1 \
+		|| fail_test "compositor ping failed after MON2 fullscreen scratch refusal"
+	assert_mon "$MON2" 1 "$TAG31" "*" "m2-live" "existing scratch refused over MON2 fullscreen" "*" 1
+	send_key "alt+e"
+	assert_mon "$MON2" 1 "$TAG31" "*" "m2-live" "MON2 fullscreen off" "*" 0
+
+	# Cleanly close scratchpad and MON2 client before shutdown.
+	send_key "alt+s"
+	assert_mon "$MON2" 1 "$TAG31" "*" "dwl-scratch" "scratch shown for cleanup" 1 0
+	send_key "alt+shift+c"
+	assert_mon "$MON2" 1 "$TAG31" "*" "m2-live" "scratch closed restores m2-live"
+	[ "$(wc -l <"$WORKDIR/home/launches")" -eq 1 ] || fail_test "unexpected extra scratchpad launch"
+
+	kill -TERM "$CLIENT_M2_PID" 2>/dev/null || true
+	w=0
+	while kill -0 "$CLIENT_M2_PID" 2>/dev/null; do
+		[ "$w" -lt "$STEP_MS" ] || fail_test "timed out closing client M2"
+		sleep 0.02
+		w=$((w + 20))
+	done
+	wait "$CLIENT_M2_PID" || fail_test "client M2 exited non-zero"
+	CLIENT_M2_PID=""
+fi
+
 # --- 4. Close surviving client and verify clean compositor shutdown ---
 kill -TERM "$CLIENT_A_PID" 2>/dev/null || true
 w=0
@@ -544,5 +654,10 @@ set +e; wait "$DWL_PID"; rc=$?; set -e
 DWL_PID=""
 [ "$rc" -eq 0 ] || fail_test "compositor exited non-zero ($rc) on SIGTERM"
 
-printf '[m1-exit] PASS: 2 outputs (%s, %s), 31 tags, independent layouts/history, hidden-close focus recovery, clean exit 0\n' \
-	"$MON1" "$MON2"
+if [ "$CHECK_SCRATCH" -eq 1 ]; then
+	printf '[m1-exit] PASS: 2 outputs (%s, %s), 31 tags, independent layouts/history, hidden-close focus recovery, cross-output scratchpad & fullscreen refusal, clean exit 0\n' \
+		"$MON1" "$MON2"
+else
+	printf '[m1-exit] PASS: 2 outputs (%s, %s), 31 tags, independent layouts/history, hidden-close focus recovery, clean exit 0\n' \
+		"$MON1" "$MON2"
+fi
