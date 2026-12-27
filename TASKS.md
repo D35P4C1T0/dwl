@@ -159,11 +159,17 @@ and pinning in f3f9f22, swallowing and geometry checks in 25161e8.
 Workers are available. M1 still needs dedicated lock, transient dialog
 and exclusive layer checks before closing the focus precedence card.
 
-## M1 focus precedence
+## M1 focus precedence (integrated)
 
 Existing worktrees, task/A1g, task/B1g, task/C1g from this card commit. Each worker writes one small Wayland test role against tests/focus/role.h only. Lead owns runner, common surface/SHM/keyboard implementation, tests and build. No main, registry listener or environment setup in role files. role_global is called for every advertised global, role_start after registry roundtrip, role_finish after command on stdin before final display roundtrip. Call watch_focus once before mapping the target surface. paint attaches and commits a buffer, caller acks first. Fail via fail(). Use generated headers named <protocol>-client-protocol.h. Test with wayland-scanner + cc -Itests/focus -Wall -Wextra -Werror -c in private temp dir; lead runs integration. No host connections.
 
-- **L1g (active)** Lead owns production focus policy, shared harness, integration and M1 verification.
-- **A1g (active)** Only tests/focus/dialog.c. xdg-shell parent app_id focus-parent then transient child focus-dialog via set_parent after parent configured, use xdg-dialog-v1 set_modal if available. Watch child. Respond to pings. Destroy child then parent on finish.
-- **B1g (active)** Only tests/focus/layer.c. wlr-layer-shell-unstable-v1 overlay with exclusive keyboard, small 200x100 surface, no exclusive zone. Watch overlay. Clean destroy.
-- **C1g (active)** Only tests/focus/lock.c. ext-session-lock-v1 single output lock, watch lock surface, ack and paint, require locked event before clean unlock on finish. No real session use.
+- **L1g (integrated)** Lead owns production focus policy, shared harness, integration and M1 verification.
+- **A1g (integrated)** Only tests/focus/dialog.c. xdg-shell parent app_id focus-parent then transient child focus-dialog via set_parent after parent configured, use xdg-dialog-v1 set_modal if available. Watch child. Respond to pings. Destroy child then parent on finish.
+- **B1g (integrated)** Only tests/focus/layer.c. wlr-layer-shell-unstable-v1 overlay with exclusive keyboard, small 200x100 surface, no exclusive zone. Watch overlay. Clean destroy.
+- **C1g (integrated)** Only tests/focus/lock.c. ext-session-lock-v1 single output lock, watch lock surface, ack and paint, require locked event before clean unlock on finish. No real session use.
+
+All three workers started from 4e377dd. A1g d7caf40 landed as e9cd77a,
+B1g b6200b0 as 4113604 and C1g 685671e as 4a0a940. L1g added the
+shared probes and policy in 4ead641. M1 passed its exit scenario. All
+workers are available. M2 begins with typed action dispatch and the
+read-only query interface in PLAN.md.

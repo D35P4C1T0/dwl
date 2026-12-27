@@ -130,6 +130,19 @@ below and bind `runorraise` with the zero-based index. Use an exact Wayland
 app ID or X11 class. A launch can be retried after three seconds if no
 matching window appears.
 
+### Keyboard focus
+
+A session lock takes priority over all desktop shortcuts. If the locker
+exits unexpectedly, the session stays locked until a replacement locker
+unlocks it. On unlock, a mapped top or overlay layer requesting exclusive
+keyboard input gets focus before ordinary windows. While it has focus,
+shortcuts go to that layer, including tag changes and launcher keys.
+
+A modal dialog receives focus when its parent is selected. Other applications
+remain accessible. Ordinary transient windows allow their parent to take
+focus. Fullscreen windows and their dialogs keep priority within the current
+view, including over scratchpad and run-or-raise shortcuts.
+
 ### Optional terminal swallowing
 
 Define `SWALLOW_TERMINALS` as `1` in `config.h` and rebuild to let a

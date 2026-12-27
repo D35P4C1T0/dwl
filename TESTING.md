@@ -144,3 +144,23 @@ and respected fullscreen. The launcher test counted one spawn across
 minimize and tag recall. The pinned window remained visible above a
 maximized client and yielded to fullscreen. These scenarios do not cover
 physical hotplug, mixed scales, lock surfaces or exclusive layer input.
+
+### M1 focus precedence
+
+Run `make check-focus` with Python 3 and wayland-protocols providing
+xdg-dialog-v1 and ext-session-lock-v1. The test starts its own headless
+Pixman compositor. Its three clients inherit connected sockets from the
+runner. Only the private test locker is terminated in the crash scenario.
+
+The baseline allowed Alt+J to focus a modal parent and intercepted shortcuts
+from an exclusive overlay. At 4ead641, probes counted keyboard enters,
+leaves and presses for ordinary and modal dialogs, an exclusive overlay
+and a session lock. They confirmed focus restoration after unlock and
+overlay dismissal, continued lock after locker exit, recovery using a
+replacement locker and normal tag switching afterward.
+
+All four clean matrix lanes passed, including the focus test in native
+and strict sanitizer builds. The pointer, window, swallowing, keyboard and
+two-output scratchpad suites also passed. The two-output run covered the
+31-tag exit scenario. Physical hotplug, mixed scales, X11-specific modal
+hints and real desktop lockers remain outside these headless checks.

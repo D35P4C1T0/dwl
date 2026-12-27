@@ -11,9 +11,9 @@ Self-contained local CI entry point that exports a specified committed Git revis
 
 Each lane runs from its own fresh unpack of `git archive <REV>` under `timeout -k 5 <lane-timeout>` with ambient host display variables (`DISPLAY`, `WAYLAND_DISPLAY`, `WAYLAND_SOCKET`, `XAUTHORITY`) unset and `TMPDIR` confined inside the private matrix workspace:
 
-1. **`native`** — Clean `make`, verifies `libwlroots-0.21` linkage via `ldd`, runs `make check` (headless Pixman smoke test), and runs `make check-smoke-verify` once (harness verification matrix).
+1. **`native`** — Clean `make`, verifies `libwlroots-0.21` linkage via `ldd`, runs `make check check-input check-focus`, and runs `make check-smoke-verify` once (harness verification matrix).
 2. **`xwayland`** — Clean `make XWAYLAND=-DXWAYLAND XLIBS='xcb xcb-icccm'`, verifies `libwlroots-0.21` and `libxcb-icccm` linkage, runs `make check`, and runs the real headless X11 client test (`tests/integration/clients.sh x11 ./dwl`).
-3. **`sanitizer`** — Clean ASan + UBSan build (`CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer' LDFLAGS='-fsanitize=address,undefined'`), verifies `libwlroots-0.21` and `libasan` linkage, and runs `make check` under the explicit leak policy.
+3. **`sanitizer`** — Clean ASan + UBSan build (`CFLAGS='-O1 -fsanitize=address,undefined -fno-omit-frame-pointer' LDFLAGS='-fsanitize=address,undefined'`), verifies `libwlroots-0.21` and `libasan` linkage, and runs `make check check-focus` under the explicit leak policy.
 4. **`dist`** — Runs `make dist`, verifies a single `dwl-*.tar.gz` archive is produced, unpacks it into a fresh directory, builds `dwl`, verifies `libwlroots-0.21` linkage, and runs `make check`.
 
 ## Sanitizer leak policy
@@ -25,7 +25,7 @@ Each lane runs from its own fresh unpack of `git archive <REV>` under `timeout -
 
 ## Dependencies
 
-All required tools and `pkg-config` packages are checked upfront; any missing tool fails immediately with a clear error and non-zero exit code:
+The focus probes require Python 3 and the xdg-dialog-v1 and ext-session-lock-v1 XML files from wayland-protocols. The other build prerequisites are listed below.
 
 - Tools: `git`, `make`, `tar`, `ldd`, `timeout`, `awk`, `tail`, `grep`, `mktemp`, `chmod`, `rm`, `bash`, `${CC:-cc}`, `pkg-config`, `wayland-scanner`, `wayland-info`, `Xwayland`, `xmessage`.
 - `pkg-config`: `wlroots-0.21` (checked in `$HOME/.local/opt/wlroots-0.21/lib/pkgconfig` and system paths), `wayland-server`, `wayland-client`, `wayland-protocols`, `xkbcommon`, `libinput`, `xcb`, `xcb-icccm`.
