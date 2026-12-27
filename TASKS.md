@@ -201,4 +201,4 @@ Wire contract extends v1. "v1 view OUTPUT_ID MASK" takes two positive decimal nu
 - **C2b (integrated)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Extend CLI and private fake server tests per contract, help includes view and subscribe. Stream only for exact subscribe. Bound first reply, retain peer credential and packet validation. Test delayed second event, errors/EOF and flushed output.
 - **L2b (integrated)** Lead owns event loop and subscriber isolation, view dispatch, lock cleanup, packaging, integration and tests.
 
-- **A2r (active)** Read-only L2b integration review via git show of the assigned commit. Stay on task/A2b. Review server lifecycle, lock and scheduling changes only. Return findings without edits or commits.
+- **A2r (reviewed, no confirmed findings)** Read-only L2b integration review via git show of the assigned commit. Stay on task/A2b. Review server lifecycle, lock and scheduling changes only. Return findings without edits or commits.

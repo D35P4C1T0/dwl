@@ -202,3 +202,7 @@ All four clean lanes passed at 8f86b41. The independent watch test passed
 against the integrated compositor. A separate two-output headless run
 rejected a valid ID for the unselected output, then selected mask 3 only
 on the selected output. The other stayed on mask 1.
+
+All four clean lanes passed again at 7d85783 with watch.py in the matrix.
+A clean native build with shipped defaults passed the IPC and stream tests
+before installation. The installed binaries passed watch.py again.
