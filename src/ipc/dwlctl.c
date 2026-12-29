@@ -61,8 +61,8 @@ usage(FILE *fp)
 static int
 cmd_config_check(int argc, char *argv[])
 {
-	const struct gap_config defaults = {0};
-	struct gap_config parsed;
+	const struct runtime_config defaults = {0};
+	struct runtime_config parsed;
 	struct config_error err;
 	const char *path;
 

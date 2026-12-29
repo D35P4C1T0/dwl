@@ -16,8 +16,8 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-CONFIG_SRC = src/config/read.c src/config/parse.c src/config/load.c tomlc17.o
-CONFIG_HEADERS = src/config/runtime.h src/vendor/tomlc17/tomlc17.h
+CONFIG_SRC = src/config/chord.c src/config/bindings.c src/config/read.c src/config/parse.c src/config/load.c tomlc17.o
+CONFIG_HEADERS = src/config/runtime.h src/config/bindings.h src/vendor/tomlc17/tomlc17.h
 
 SRC = dwl.c $(CONFIG_SRC) src/config/watch.c src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
 HEADERS = $(CONFIG_HEADERS) src/config/watch.h src/actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
@@ -39,7 +39,7 @@ check-unit: tomlc17.o
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -Isrc/config $(DWLDEVCFLAGS) $(CFLAGS) tests/config/test_watch.c src/config/watch.c $(LDFLAGS) -o "$$dir/config-watch"; \
 	"$$dir/config-watch"; \
-	for test in read parse; do \
+	for test in read parse chord; do \
 		$(CC) -Isrc/config $(DWLDEVCFLAGS) $(CFLAGS) tests/config/test_$$test.c $(CONFIG_SRC) $(LDFLAGS) -o "$$dir/config-$$test"; \
 		"$$dir/config-$$test"; \
 	done; \

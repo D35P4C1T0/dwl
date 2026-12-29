@@ -219,6 +219,7 @@ typedef struct {
 
 	xkb_keysym_t keysyms[2];
 	uint32_t mods;
+	uint64_t repeat_generation;
 	struct wl_event_source *key_repeat_source;
 
 	struct wl_listener modifiers;
@@ -626,7 +627,30 @@ static struct wlr_xwayland *xwayland;
 #define SMART_GAPS 1
 #endif
 
-static const struct gap_config default_gaps = { INNER_GAP, OUTER_GAP, SMART_GAPS };
+static const struct runtime_config config_defaults = {
+	.gaps = { INNER_GAP, OUTER_GAP, SMART_GAPS },
+};
+typedef struct {
+	uint32_t mod;
+	xkb_keysym_t sym;
+	enum binding_action action;
+} Shortcut;
+
+static Shortcut shortcuts[CONFIG_BINDINGS_MAX];
+static size_t shortcut_count;
+static uint64_t binding_generation;
+static const Key shortcut_actions[] = {
+	[BIND_PREVIOUS] = { .func = view, .arg.ui = 0 },
+	[BIND_TOGGLEGAPS] = { .func = togglegaps },
+	[BIND_FOCUS_LEFT] = { .func = focusdir, .arg.i = DWL_DIR_LEFT },
+	[BIND_FOCUS_RIGHT] = { .func = focusdir, .arg.i = DWL_DIR_RIGHT },
+	[BIND_FOCUS_UP] = { .func = focusdir, .arg.i = DWL_DIR_UP },
+	[BIND_FOCUS_DOWN] = { .func = focusdir, .arg.i = DWL_DIR_DOWN },
+	[BIND_SWAP_LEFT] = { .func = swapdir, .arg.i = DWL_DIR_LEFT },
+	[BIND_SWAP_RIGHT] = { .func = swapdir, .arg.i = DWL_DIR_RIGHT },
+	[BIND_SWAP_UP] = { .func = swapdir, .arg.i = DWL_DIR_UP },
+	[BIND_SWAP_DOWN] = { .func = swapdir, .arg.i = DWL_DIR_DOWN },
+};
 static struct gap_config gaps;
 static struct config_watch config_watch;
 static struct wl_event_source *config_timer;
@@ -660,7 +684,7 @@ static Scratchpad scratchpads[] = { SCRATCHPADS };
 #endif
 static Launcher launchers[] = { LAUNCHERS };
 
-/* Explicit bindings in keys[] take precedence. */
+/* Compiled keys[] take precedence over layoutkeys[]. */
 static const Layout centered = { "|M|", centeredmaster };
 typedef struct { int horizontal, vertical, fine; } ResizeStep;
 static const Key resizekeys[] = {
@@ -2348,17 +2372,76 @@ swapdir(const Arg *arg)
 	dispatchdirection((DirectionAction){ ActionSwap, focused_client ? focused_client->id : 0, arg->i });
 }
 
+static const Shortcut *
+shortcutfor(uint32_t mods, xkb_keysym_t sym)
+{
+	size_t i;
+
+	for (i = 0; i < shortcut_count; i++)
+		if (shortcuts[i].mod == CLEANMASK(mods) && shortcuts[i].sym == sym)
+			return &shortcuts[i];
+	return NULL;
+}
+
+/* Resolve the full table before replacing any active settings. */
+static ActionResult
+applyconfig(const struct runtime_config *next, struct config_error *error, int startup)
+{
+	Shortcut prepared[CONFIG_BINDINGS_MAX];
+	const Shortcut *old;
+	const struct binding_chord *chord;
+	size_t i;
+	Monitor *m;
+	int keys_changed = shortcut_count != next->bindings.count;
+	int gaps_changed = gaps.inner != next->gaps.inner || gaps.outer != next->gaps.outer
+			|| gaps.smart != next->gaps.smart;
+
+	for (i = 0; i < next->bindings.count; i++) {
+		chord = &next->bindings.items[i].chord;
+		prepared[i].mod = ((chord->mods & BIND_ALT) ? WLR_MODIFIER_ALT : 0)
+				| ((chord->mods & BIND_CTRL) ? WLR_MODIFIER_CTRL : 0)
+				| ((chord->mods & BIND_SHIFT) ? WLR_MODIFIER_SHIFT : 0)
+				| ((chord->mods & BIND_SUPER) ? WLR_MODIFIER_LOGO : 0);
+		prepared[i].sym = xkb_keysym_from_name(chord->key, XKB_KEYSYM_NO_FLAGS);
+		if (prepared[i].sym == XKB_KEY_NoSymbol) {
+			snprintf(error->message, sizeof(error->message), "unknown key %s", chord->key);
+			return ActionInvalidTarget;
+		}
+		prepared[i].action = next->bindings.items[i].action;
+		old = shortcutfor(prepared[i].mod, prepared[i].sym);
+		if (!old || old->action != prepared[i].action)
+			keys_changed = 1;
+	}
+	if (!keys_changed && !gaps_changed)
+		return ActionUnchanged;
+
+	if (keys_changed) {
+		shortcut_count = next->bindings.count;
+		memcpy(shortcuts, prepared, shortcut_count * sizeof(*shortcuts));
+		binding_generation++;
+	}
+	gaps = next->gaps;
+	if (!startup) {
+		if (gaps_changed) {
+			wl_list_for_each(m, &mons, link)
+				if (m->wlr_output->enabled)
+					arrange(m);
+		}
+		schedulestatus();
+	}
+	return ActionChanged;
+}
+
 static ActionResult
 reloadconfig(struct config_error *error, int automatic)
 {
-	struct gap_config next;
-	Monitor *m;
+	struct runtime_config next;
 
 	if (controlblocked())
 		return ActionBlocked;
 	if (automatic && !config_watch_poll(&config_watch, watch_path))
 		return ActionUnchanged;
-	if (config_load(watch_path[0] ? watch_path : NULL, &default_gaps, &next, error) != CONFIG_OK)
+	if (config_load(watch_path[0] ? watch_path : NULL, &config_defaults, &next, error) != CONFIG_OK)
 		return ActionInvalidTarget;
 	if (automatic) {
 		/* If a save raced the read, wait for the new version to settle. */
@@ -2366,15 +2449,7 @@ reloadconfig(struct config_error *error, int automatic)
 		if (!config_watch.present || config_watch.pending)
 			return ActionUnchanged;
 	}
-	if (next.inner == gaps.inner && next.outer == gaps.outer && next.smart == gaps.smart)
-		return ActionUnchanged;
-
-	gaps = next;
-	wl_list_for_each(m, &mons, link)
-		if (m->wlr_output->enabled)
-			arrange(m);
-	schedulestatus();
-	return ActionChanged;
+	return applyconfig(&next, error, 0);
 }
 
 static void
@@ -2578,12 +2653,15 @@ keybinding(uint32_t mods, xkb_keysym_t sym)
 	 * processing.
 	 */
 	const Key *k;
+	const Shortcut *shortcut;
 
 	if (resize_owner) {
 		for (k = resizekeys; k < END(resizekeys); k++)
 			if (CLEANMASK(mods) == k->mod && sym == k->keysym)
 				return k;
 	}
+	if ((shortcut = shortcutfor(mods, sym)))
+		return &shortcut_actions[shortcut->action];
 	for (k = keys; k < END(keys); k++) {
 		if (CLEANMASK(mods) == CLEANMASK(k->mod) && sym == k->keysym && k->func)
 			return k;
@@ -2614,6 +2692,7 @@ keypress(struct wl_listener *listener, void *data)
 	for (int i = 0; i < 2; i++)
 		group->keysyms[i] = keymap_get_one_sym_by_level(kb->keymap, keycode, layout, i);
 	group->mods = wlr_keyboard_get_modifiers(&group->wlr_group->keyboard);
+	group->repeat_generation = binding_generation;
 
 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
@@ -2628,7 +2707,9 @@ keypress(struct wl_listener *listener, void *data)
 					endresize();
 				key->func(&key->arg);
 				handled = 1;
-				repeat = key->func != resizemode && key->func != togglescratch && key->func != minimize
+				repeat = key != &shortcut_actions[BIND_PREVIOUS]
+						&& key != &shortcut_actions[BIND_TOGGLEGAPS]
+						&& key->func != resizemode && key->func != togglescratch && key->func != minimize
 						&& key->func != togglesticky && key->func != togglemaximized
 						&& key->func != runorraise && key->func != toggleontop;
 				break;
@@ -2684,7 +2765,8 @@ keyrepeat(void *data)
 {
 	KeyboardGroup *group = data;
 	/* a vt switch takes the keyboard mid-press and the release never arrives */
-	if (locked || exclusivekeyboard() || group->wlr_group->keyboard.repeat_info.rate <= 0
+	if (group->repeat_generation != binding_generation || locked || exclusivekeyboard()
+			|| group->wlr_group->keyboard.repeat_info.rate <= 0
 			|| (session && !session->active))
 		return 0;
 
@@ -5181,6 +5263,8 @@ int
 main(int argc, char *argv[])
 {
 	struct config_error error;
+	struct runtime_config initial;
+	enum config_result result;
 	const char *path_error;
 	char *startup_cmd = NULL;
 	int c, watch = 0;
@@ -5230,8 +5314,10 @@ main(int argc, char *argv[])
 		die("XDG_RUNTIME_DIR must be set");
 	if (watch && config_resolve_path(NULL, watch_path, &path_error))
 		config_watch_init(&config_watch, watch_path);
-	gaps = default_gaps;
-	if (config_load(NULL, &default_gaps, &gaps, &error) == CONFIG_ERROR) {
+	gaps = config_defaults.gaps;
+	result = config_load(NULL, &config_defaults, &initial, &error);
+	if (result == CONFIG_ERROR || (result == CONFIG_OK
+			&& applyconfig(&initial, &error, 1) == ActionInvalidTarget)) {
 		fprintf(stderr, "dwl: %s", error.path[0] ? error.path : "config");
 		if (error.line > 0)
 			fprintf(stderr, ":%d", error.line);

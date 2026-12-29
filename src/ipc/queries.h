@@ -41,18 +41,34 @@ bindingname(const Key *key)
 }
 
 static void
+writebinding(struct json *j, int first, const char *mode, uint32_t mod,
+		xkb_keysym_t sym, const char *action)
+{
+	char name[128];
+
+	json_printf(j, "%s{\"mode\":\"%s\",\"modifiers\":%u,\"key\":",
+			first ? "" : ",", mode, mod);
+	json_string(j, xkb_keysym_get_name(sym, name, sizeof(name)) > 0 ? name : "");
+	json_printf(j, ",\"action\":\"%s\"}", action);
+}
+
+static void
 writebindings(struct json *j)
 {
 	const Key *sets[] = { keys, layoutkeys, resizekeys };
 	const Key *ends[] = { END(keys), END(layoutkeys), END(resizekeys) };
 	const Key *k, *earlier;
-	char name[128];
 	size_t i;
 	int first = 1;
 
+	for (i = 0; i < shortcut_count && !j->failed; i++) {
+		writebinding(j, first, "normal", shortcuts[i].mod, shortcuts[i].sym,
+				config_action_name(shortcuts[i].action));
+		first = 0;
+	}
 	for (i = 0; i < LENGTH(sets); i++) {
 		for (k = sets[i]; k < ends[i] && !j->failed; k++) {
-			if (!k->func)
+			if (!k->func || (sets[i] != resizekeys && shortcutfor(k->mod, k->keysym)))
 				continue;
 			if (sets[i] == layoutkeys) {
 				for (earlier = keys; earlier < END(keys); earlier++)
@@ -62,10 +78,8 @@ writebindings(struct json *j)
 				if (earlier != END(keys))
 					continue;
 			}
-			json_printf(j, "%s{\"mode\":\"%s\",\"modifiers\":%u,\"key\":",
-					first ? "" : ",", sets[i] == resizekeys ? "resize" : "normal", k->mod);
-			json_string(j, xkb_keysym_get_name(k->keysym, name, sizeof(name)) > 0 ? name : "");
-			json_printf(j, ",\"action\":\"%s\"}", bindingname(k));
+			writebinding(j, first, sets[i] == resizekeys ? "resize" : "normal",
+					k->mod, k->keysym, bindingname(k));
 			first = 0;
 		}
 	}

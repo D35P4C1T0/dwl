@@ -33,6 +33,8 @@ struct config_bindings {
 struct config_error;
 struct toml_datum_t;
 
+const char *config_action_name(enum binding_action action);
+
 /* Length-delimited input. Return 1 on success, 0 with unchanged out on error. */
 int config_chord(const char *text, size_t len, struct binding_chord *out);
 int config_bindings_parse(const struct toml_datum_t *table,

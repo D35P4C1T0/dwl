@@ -4,11 +4,11 @@
 #include <stdlib.h>
 
 enum config_result
-config_load(const char *path, const struct gap_config *defaults,
-		struct gap_config *out, struct config_error *error)
+config_load(const char *path, const struct runtime_config *defaults,
+		struct runtime_config *out, struct config_error *error)
 {
 	enum config_result result;
-	struct gap_config candidate;
+	struct runtime_config candidate;
 	size_t len;
 	char *buf;
 

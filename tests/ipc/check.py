@@ -190,6 +190,16 @@ def exercise():
     assert swapped[1]["geometry"] == other["geometry"], swapped
     sp.run([root / "key", "alt+shift+left"], env=env, check=True, timeout=4)
     wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
+    config.write_text('[bindings]\n"Alt+j"="swap-right"\n"Super+Left"="focus-left"\n')
+    assert ctl("reload")["changed"]
+    config.write_text('[bindings]\n"super+LEFT"="focus-left"\n"ALT+J"="swap-right"\n')
+    assert not ctl("reload")["changed"]
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and ctl("clients")["clients"] == swapped)
+    sp.run([root / "key", "alt+shift+left"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
+    config.write_text("")
+    assert ctl("reload")["changed"]
     assert ctl("swap", origin["id"], "right")["changed"]
     wait_for(lambda: settled(2) and ctl("clients")["clients"] == swapped)
     assert ctl("focus", origin["id"], "left")["changed"]

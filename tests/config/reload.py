@@ -132,10 +132,16 @@ def atomic_write(path, text, preserve_mtime=False):
 
 
 def exercise_watch(ctl, config_path, stream, assert_geometry, wait_settled):
+    # A shortcut-only update still notifies subscribers.
+    atomic_write(config_path, '[gaps]\nsmart=false\nouter=17\n[bindings]\n"Super+j"="swap-left"\n')
+    wait_settled(17, "automatic binding update")
+    assert any(k["action"] == "swap-left" for k in ctl("bindings")["bindings"])
+
     # In-place edit triggers automatic reload once stable for two samples.
     config_path.write_text("[gaps]\ninner = 10\nouter = 23\nsmart = false\n", encoding="utf-8")
     wait_settled(23, "automatic geometry after in-place edit")
     assert_config(ctl, True, 10, 23, False)
+    assert not any(k["action"] == "swap-left" for k in ctl("bindings")["bindings"])
 
     # Repeated atomic replacements (including same-size with preserved mtime) reload automatically.
     atomic_write(config_path, "[gaps]\ninner = 11\nouter = 31\nsmart = false\n")
@@ -253,6 +259,7 @@ def exercise(server, sock_path, config_path, marker_path, ctl_bin, ctl_env, chil
         return expected
 
     assert_config(ctl, watch, 6, 17, False)
+    assert any(k["action"] == "focus-up" for k in ctl("bindings")["bindings"])
     if watch:
         exercise_watch(ctl, config_path, stream, assert_geometry, wait_settled)
         return
@@ -331,7 +338,7 @@ def run_session(dwl_bin, ctl_bin, watch=False):
         config_home = root / "config"
         config_path = config_home / "dwl" / "config.toml"
         config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text("[gaps]\nsmart = false\nouter = 17\n", encoding="utf-8")
+        config_path.write_text('[gaps]\nsmart = false\nouter = 17\n[bindings]\n"Super+j"="focus-up"\n', encoding="utf-8")
 
         marker_path = root / "startup.log"
         startup_cmd = f"printf '1\\n' >> {shlex.quote(str(marker_path))}; exec cat >/dev/null"

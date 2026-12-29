@@ -24,47 +24,34 @@ fail(struct config_error *error, int line, const char *fmt, ...)
 	return 0;
 }
 
-static void
-format_text(const char *s, int len, char *dst, size_t cap)
-{
-	size_t out = 0, lim = cap > 4 ? cap - 4 : cap - 1;
-	int i, trunc = 0;
+static const char *const action_names[] = {
+	[BIND_PREVIOUS] = "previous",
+	[BIND_TOGGLEGAPS] = "togglegaps",
+	[BIND_FOCUS_LEFT] = "focus-left",
+	[BIND_FOCUS_RIGHT] = "focus-right",
+	[BIND_FOCUS_UP] = "focus-up",
+	[BIND_FOCUS_DOWN] = "focus-down",
+	[BIND_SWAP_LEFT] = "swap-left",
+	[BIND_SWAP_RIGHT] = "swap-right",
+	[BIND_SWAP_UP] = "swap-up",
+	[BIND_SWAP_DOWN] = "swap-down",
+};
 
-	for (i = 0; s && i < len; i++) {
-		unsigned char c = (unsigned char)s[i];
-		if (out >= cap - 1) {
-			trunc = 1;
-			break;
-		}
-		dst[out++] = (c < 0x20 || c == 0x7f) ? '?' : (char)c;
-	}
-	if (trunc && cap > 4) {
-		out = out > lim ? lim : out;
-		while (out > 0 && ((unsigned char)dst[out - 1] & 0xc0) == 0x80)
-			out--;
-		if (out > 0 && ((unsigned char)dst[out - 1] & 0x80) != 0)
-			out--;
-		memcpy(dst + out, "...", 3);
-		out += 3;
-	}
-	dst[out] = '\0';
+const char *
+config_action_name(enum binding_action action)
+{
+	return (size_t)action < sizeof(action_names) / sizeof(*action_names)
+			? action_names[action] : "unknown";
 }
 
 static int
 parse_action(const char *s, size_t len, enum binding_action *out)
 {
-	static const struct { const char *name; enum binding_action act; } map[] = {
-		{ "previous", BIND_PREVIOUS }, { "togglegaps", BIND_TOGGLEGAPS },
-		{ "focus-left", BIND_FOCUS_LEFT }, { "focus-right", BIND_FOCUS_RIGHT },
-		{ "focus-up", BIND_FOCUS_UP }, { "focus-down", BIND_FOCUS_DOWN },
-		{ "swap-left", BIND_SWAP_LEFT }, { "swap-right", BIND_SWAP_RIGHT },
-		{ "swap-up", BIND_SWAP_UP }, { "swap-down", BIND_SWAP_DOWN },
-	};
 	size_t i;
 
-	for (i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-		if (len == strlen(map[i].name) && !memcmp(s, map[i].name, len)) {
-			*out = map[i].act;
+	for (i = 0; i < sizeof(action_names) / sizeof(*action_names); i++) {
+		if (len == strlen(action_names[i]) && !memcmp(s, action_names[i], len)) {
+			*out = (enum binding_action)i;
 			return 1;
 		}
 	}
@@ -105,7 +92,7 @@ config_bindings_parse(const struct toml_datum_t *table,
 			return fail(error, ln, "binding shortcut contains NUL byte; use e.g. \"Alt+j\"");
 		memset(&chord, 0, sizeof(chord));
 		if (!config_chord(key, (size_t)klen, &chord)) {
-			format_text(key, klen, shown, sizeof(shown));
+			config_format_text(key, klen, shown, sizeof(shown));
 			return fail(error, ln, "invalid shortcut '%s'; require Alt or Super plus key", shown);
 		}
 		snprintf(cstr, sizeof(cstr), "%s%s%s%s%s", (chord.mods & BIND_ALT) ? "Alt+" : "",
@@ -116,7 +103,7 @@ config_bindings_parse(const struct toml_datum_t *table,
 		if (!val.u.str.ptr || val.u.str.len < 0 || memchr(val.u.str.ptr, '\0', (size_t)val.u.str.len))
 			return fail(error, ln, "binding '%s' action contains NUL byte; use a supported action", cstr);
 		if (!parse_action(val.u.str.ptr, (size_t)val.u.str.len, &act)) {
-			format_text(val.u.str.ptr, val.u.str.len, shown, sizeof(shown));
+			config_format_text(val.u.str.ptr, val.u.str.len, shown, sizeof(shown));
 			return fail(error, ln, "unknown action '%s' for '%s'; use previous, togglegaps, focus-*, or swap-*", shown, cstr);
 		}
 		for (j = 0; j < cand.count; j++)

@@ -1,5 +1,5 @@
 /*
- * Strict TOML parser and schema validator for runtime gap settings (B2d).
+ * Strict TOML parser and schema validator for runtime settings (B2d).
  * See LICENSE file for copyright and license details.
  */
 #include "runtime.h"
@@ -105,11 +105,11 @@ key_eq(const char *key, int klen, const char *lit)
 }
 
 /*
- * Format a validated (NUL-free) key for diagnostics, replacing control bytes
+ * Format a validated (NUL-free) string for diagnostics, replacing control bytes
  * and truncating cleanly on UTF-8 codepoint boundaries if overly long.
  */
-static void
-format_key(const char *key, int klen, char *dst, size_t cap)
+void
+config_format_text(const char *key, int klen, char *dst, size_t cap)
 {
 	size_t out = 0;
 	size_t limit;
@@ -321,7 +321,7 @@ validate_gaps_table(toml_datum_t tab, struct gap_config *candidate,
 			return 0;
 		} else {
 			char shown[48];
-			format_key(key, klen, shown, sizeof(shown));
+			config_format_text(key, klen, shown, sizeof(shown));
 			set_error(error, datum_line(val),
 					"unknown key 'gaps.%s'; allowed keys are gaps.inner, gaps.outer, and gaps.smart",
 					shown);
@@ -333,7 +333,7 @@ validate_gaps_table(toml_datum_t tab, struct gap_config *candidate,
 }
 
 static int
-validate_root(toml_datum_t toptab, struct gap_config *candidate,
+validate_root(toml_datum_t toptab, struct runtime_config *candidate,
 		struct config_error *error)
 {
 	int i;
@@ -350,27 +350,30 @@ validate_root(toml_datum_t toptab, struct gap_config *candidate,
 
 		if (key_has_nul(key, klen)) {
 			set_error(error, datum_line(val),
-					"key contains NUL byte; only the [gaps] section is supported");
+					"key contains NUL byte; use [gaps] or [bindings]");
 			return 0;
 		}
-		if (key_eq(key, klen, "gaps")) {
+		if (key_eq(key, klen, "bindings")) {
+			if (!config_bindings_parse(&val, &candidate->bindings, error))
+				return 0;
+		} else if (key_eq(key, klen, "gaps")) {
 			if (val.type != TOML_TABLE) {
 				set_error(error, datum_line(val),
 						"gaps must be a table (got %s); use [gaps] with inner, outer, or smart",
 						type_name(val.type));
 				return 0;
 			}
-			if (!validate_gaps_table(val, candidate, error))
+			if (!validate_gaps_table(val, &candidate->gaps, error))
 				return 0;
 		} else if (klen == 0) {
 			set_error(error, datum_line(val),
-					"unknown empty key; only the [gaps] section is supported");
+					"unknown empty key; use [gaps] or [bindings]");
 			return 0;
 		} else {
 			char shown[48];
-			format_key(key, klen, shown, sizeof(shown));
+			config_format_text(key, klen, shown, sizeof(shown));
 			set_error(error, datum_line(val),
-					"unknown key '%s'; only the [gaps] section is supported",
+					"unknown key '%s'; use [gaps] or [bindings]",
 					shown);
 			return 0;
 		}
@@ -380,10 +383,10 @@ validate_root(toml_datum_t toptab, struct gap_config *candidate,
 }
 
 int
-config_parse(const char *buf, size_t len, const struct gap_config *defaults,
-		struct gap_config *out, struct config_error *error)
+config_parse(const char *buf, size_t len, const struct runtime_config *defaults,
+		struct runtime_config *out, struct config_error *error)
 {
-	struct gap_config candidate;
+	struct runtime_config candidate;
 	toml_result_t res;
 	const char *source = NULL;
 	int ok;
