@@ -274,3 +274,27 @@ Antigravity runs task/A2e and task/B2e. Antigravity 2 runs task/C2e and task/D2e
 A2e cc30a8b landed as 50b5db4, B2e d49c77c as 7cfc46e, C2e 83ad46e
 as 13f4062 and D2e 82ca929 as ae77917. L2e integrated the watcher and
 IPC query in 34dbfc8. The four workers are settled and available for reuse.
+
+## M2f — Runtime shortcuts and conflict diagnostics
+
+Optional TOML `[bindings]` maps quoted shortcuts to strings, for example
+`"Alt+j" = "previous"`. See src/config/bindings.h. Up to 64 shortcuts.
+Modifier names Alt, Ctrl, Shift and Super are ASCII case insensitive,
+in any order without repeats. Require Alt or Super. Separate tokens with
+one +, no whitespace. Final key is one ASCII letter (canonical lowercase),
+digit or Left, Right, Up, Down, Tab, Return, space (case insensitive,
+canonical spelling as listed). Actions are exact lowercase previous,
+togglegaps, focus-left, focus-right, focus-up, focus-down, swap-left,
+swap-right, swap-up, swap-down. No spawn. Runtime shortcuts override
+matching compiled normal entries. Resize shortcuts retain priority.
+Omission restores defaults. Reject normalized duplicates and report both
+lines, the offending shortcut and a correction. Apply gaps and bindings
+as one candidate. Keep config show unchanged. The bindings query returns
+one effective row per normal shortcut, with runtime rows using the exact
+action string above, standard XKB name, numeric modifiers and mode normal.
+
+- **A2f (Active)** Only src/config/chord.c and tests/config/test_chord.c. Implement config_chord. Pure C, no deps, no allocations. Strict length slices including embedded NUL, malformed modifiers and keys, case and order, unchanged output on errors. Test with strict C11 and UBSan, -Isrc/config. Aim under 100 lines per file.
+- **B2f (Active)** Only src/config/bindings.c. Implement config_bindings_parse for tomlc17's bindings value, using config_chord. Preserve error->path, set line and concise actionable message on failure. Reject non-tables, oversized tables, invalid strings including escaped NUL, unknown actions and normalized conflicts. Keep lines local to validation. Return a fresh owned result in source order only on success. No globals or allocations. Strict compile, exercise with temporary stub or reachably committed A2f via git show. Lead supplies permanent integration tests. Aim under 130 lines.
+- **C2f (Active)** Only tests/ipc/test_ctl.py. Add chord and bindings to standalone CONFIG_SRCS. Compact offline config check cases for accepted shortcuts, normalized conflicts with both line numbers and a correction, unknown actions, modifiers, types, escaped NUL, more than 64 entries and mixed gaps. Use private fixtures. Syntax check, demonstrate missing support against base via prebuilt ./dwlctl in a private export. Lead runs positive suite. Aim under 85 new lines.
+- **D2f (Active)** Only tests/ipc/check.py. Extend existing private headless virtual keyboard scenario. Use Alt+j (compiled focusstack) overridden to previous, assert effective bindings query, real keyboard view history, duplicate conflict preserving bindings and gaps, omission restores compiled action. Preserve existing checks. Bounded waits, no host files. Base lacks bindings support, syntax check and verify expected negative with clean export using ~/.local/opt/dwl-m2c/run make -j4 then the same wrapper for tests. Lead runs positive suite. Aim under 70 new lines.
+- **L2f (lead)** Own runtime config migration, parser integration, build, key dispatch and repeat safety, bindings query, additional tests, docs and verification. Each returning worker takes only its new assignment. No other changes.
