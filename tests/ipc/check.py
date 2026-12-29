@@ -74,14 +74,17 @@ def exercise():
     assert path.stat().st_mode & 0o777 == 0o600
     with peer() as idle:
         caps = ctl("capabilities")
-        assert caps["version"] == 1
+        assert caps["version"] == 1 and "config show" in caps["queries"]
+        assert ctl("config", "show") == {
+            "ok": True, "watching": False, "gaps": {"inner": 6, "outer": 8, "smart": True}
+        }
         assert {"focus", "swap", "view", "toggleview", "previous", "reload"} <= set(caps["actions"])
         assert ctl("clients")["clients"] == []
         output = ctl("outputs")["outputs"][0]
         assert output["enabled"] and output["id"] == ctl("tags")["tags"][0]["output"]
         assert any(k["action"] == "swapdir" for k in ctl("bindings")["bindings"])
         for request in (b"v1 clients\0", b"v2 clients", b"v1 spawn shell",
-                        b"v1 reload /tmp/file", b"x" * 257):
+                        b"v1 reload /tmp/file", b"v1 config show extra", b"x" * 257):
             with peer() as conn:
                 conn.send(request)
                 assert json.loads(conn.recv(1024)) == {"ok": False, "error": "invalid_request"}

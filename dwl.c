@@ -89,6 +89,7 @@
 #include "src/layouts/floating.h"
 #include "src/actions.h"
 #include "src/config/runtime.h"
+#include "src/config/watch.h"
 #include "src/ipc/server.h"
 #include "src/render/pacing.h"
 #include "src/render/dim.h"
@@ -627,6 +628,9 @@ static struct wlr_xwayland *xwayland;
 
 static const struct gap_config default_gaps = { INNER_GAP, OUTER_GAP, SMART_GAPS };
 static struct gap_config gaps;
+static struct config_watch config_watch;
+static struct wl_event_source *config_timer;
+static char watch_path[CONFIG_PATH_MAX];
 
 #ifndef DIM_INACTIVE
 #define DIM_INACTIVE 0.15f
@@ -1251,6 +1255,8 @@ cleanup(void)
 {
 	char **name;
 
+	if (config_timer)
+		wl_event_source_remove(config_timer);
 	ipc_stop();
 	if (status_idle)
 		wl_event_source_remove(status_idle);
@@ -2275,6 +2281,13 @@ clientrect(Client *c)
 	return (DwlRect){ c->geom.x, c->geom.y, c->geom.width, c->geom.height };
 }
 
+static int
+controlblocked(void)
+{
+	return locked || exclusivekeyboard() || grabc || seat->drag || resize_owner
+			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat);
+}
+
 static ActionResult
 dispatchdirection(DirectionAction action)
 {
@@ -2283,8 +2296,7 @@ dispatchdirection(DirectionAction action)
 	uint64_t id;
 	int swap = action.kind == ActionSwap;
 
-	if (locked || exclusivekeyboard() || grabc || seat->drag || resize_owner
-			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat))
+	if (controlblocked())
 		return ActionBlocked;
 	if (!action.client_id || !sel || sel->id != action.client_id
 			|| !VISIBLEON(sel, selmon) || !selmon->wlr_output->enabled
@@ -2334,6 +2346,58 @@ void
 swapdir(const Arg *arg)
 {
 	dispatchdirection((DirectionAction){ ActionSwap, focused_client ? focused_client->id : 0, arg->i });
+}
+
+static ActionResult
+reloadconfig(struct config_error *error, int automatic)
+{
+	struct gap_config next;
+	Monitor *m;
+
+	if (controlblocked())
+		return ActionBlocked;
+	if (automatic && !config_watch_poll(&config_watch, watch_path))
+		return ActionUnchanged;
+	if (config_load(watch_path[0] ? watch_path : NULL, &default_gaps, &next, error) != CONFIG_OK)
+		return ActionInvalidTarget;
+	if (automatic) {
+		/* If a save raced the read, wait for the new version to settle. */
+		config_watch_poll(&config_watch, watch_path);
+		if (!config_watch.present || config_watch.pending)
+			return ActionUnchanged;
+	}
+	if (next.inner == gaps.inner && next.outer == gaps.outer && next.smart == gaps.smart)
+		return ActionUnchanged;
+
+	gaps = next;
+	wl_list_for_each(m, &mons, link)
+		if (m->wlr_output->enabled)
+			arrange(m);
+	schedulestatus();
+	return ActionChanged;
+}
+
+static void
+armconfigwatch(void)
+{
+	if (config_timer && wl_event_source_timer_update(config_timer, 250) == 0)
+		return;
+	if (config_timer)
+		wl_event_source_remove(config_timer);
+	config_timer = NULL;
+	wlr_log(WLR_ERROR, "Configuration watch unavailable, use dwlctl reload");
+}
+
+static int
+pollconfig(void *data)
+{
+	struct config_error error;
+
+	if (reloadconfig(&error, 1) == ActionInvalidTarget)
+		wlr_log(WLR_ERROR, "%s:%d: %s (keeping active settings)",
+				error.path, error.line, error.message);
+	armconfigwatch();
+	return 0;
 }
 
 #include "src/ipc/queries.h"
@@ -5117,18 +5181,22 @@ int
 main(int argc, char *argv[])
 {
 	struct config_error error;
+	const char *path_error;
 	char *startup_cmd = NULL;
-	int c;
+	int c, watch = 0;
 
-	while ((c = getopt(argc, argv, "s:hdvl")) != -1) {
+	while ((c = getopt(argc, argv, "s:hdvlw")) != -1) {
 		if (c == 's')
 			startup_cmd = optarg;
 		else if (c == 'd')
 			log_level = WLR_DEBUG;
+		else if (c == 'w')
+			watch = 1;
 		else if (c == 'l')
 			launchmenu();
 		else if (c == 'h') {
-			puts("Usage: dwl [-d] [-s startup-command] | -h | -l | -v\n"
+			puts("Usage: dwl [-d] [-w] [-s startup-command] | -h | -l | -v\n"
+					"  -w               Watch config.toml for changes\n"
 					"Default shortcuts (custom config.h may differ)\n"
 					"  Alt+P            Launch an application\n"
 					"  Alt+Shift+Enter  Open Foot\n"
@@ -5160,6 +5228,8 @@ main(int argc, char *argv[])
 	/* Wayland requires XDG_RUNTIME_DIR for creating its communications socket */
 	if (!getenv("XDG_RUNTIME_DIR"))
 		die("XDG_RUNTIME_DIR must be set");
+	if (watch && config_resolve_path(NULL, watch_path, &path_error))
+		config_watch_init(&config_watch, watch_path);
 	gaps = default_gaps;
 	if (config_load(NULL, &default_gaps, &gaps, &error) == CONFIG_ERROR) {
 		fprintf(stderr, "dwl: %s", error.path[0] ? error.path : "config");
@@ -5168,10 +5238,14 @@ main(int argc, char *argv[])
 		fprintf(stderr, ": %s (using compiled defaults)\n", error.message);
 	}
 	setup();
+	if (watch_path[0]) {
+		config_timer = wl_event_loop_add_timer(event_loop, pollconfig, NULL);
+		armconfigwatch();
+	}
 	run(startup_cmd);
 	cleanup();
 	return EXIT_SUCCESS;
 
 usage:
-	die("Usage: %s [-d] [-s startup command] | -h | -l | -v", argv[0]);
+	die("Usage: %s [-d] [-w] [-s startup command] | -h | -l | -v", argv[0]);
 }

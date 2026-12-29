@@ -19,6 +19,9 @@ struct config_error {
 
 enum config_result { CONFIG_ERROR, CONFIG_OK, CONFIG_MISSING };
 
+/* Resolve the same path for the initial watch snapshot and the reader. */
+int config_resolve_path(const char *path, char out[CONFIG_PATH_MAX], const char **err_msg);
+
 /* NULL path selects XDG lookup. Always fill error->path when resolved.
  * Success writes a NUL-terminated buffer (CONFIG_MAX_BYTES + 1) and length. */
 enum config_result config_read(const char *path, char *buf, size_t *len,

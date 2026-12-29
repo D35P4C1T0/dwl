@@ -128,6 +128,11 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 		req.op = IPC_BINDINGS;
 	} else if (tok_eq(tok, tok_len, "capabilities")) {
 		req.op = IPC_CAPABILITIES;
+	} else if (tok_eq(tok, tok_len, "config")) {
+		if (!more || !next_token(data, len, &pos, &tok, &tok_len, &more)
+				|| !tok_eq(tok, tok_len, "show"))
+			return 0;
+		req.op = IPC_CONFIG_SHOW;
 	} else if (tok_eq(tok, tok_len, "reload")) {
 		req.op = IPC_RELOAD;
 	} else if (tok_eq(tok, tok_len, "subscribe")) {

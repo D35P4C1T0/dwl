@@ -57,8 +57,8 @@ set_oversize_msg(struct config_error *error)
 			(unsigned)CONFIG_MAX_BYTES);
 }
 
-static int
-resolve_path(const char *path, char out[CONFIG_PATH_MAX], const char **err_msg)
+int
+config_resolve_path(const char *path, char out[CONFIG_PATH_MAX], const char **err_msg)
 {
 	static const char xdg_suffix[] = "/dwl/config.toml";
 	static const char home_suffix[] = "/.config/dwl/config.toml";
@@ -128,7 +128,7 @@ config_read(const char *path, char *buf, size_t *len, struct config_error *error
 	}
 
 	/* Resolve before clearing error so callers aliasing error->path remain safe. */
-	if (!resolve_path(path, resolved, &resolve_err)) {
+	if (!config_resolve_path(path, resolved, &resolve_err)) {
 		clear_error(error);
 		set_error_msg(error, resolve_err);
 		return CONFIG_ERROR;
