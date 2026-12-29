@@ -266,3 +266,7 @@ during session lock. Existing config check remains offline.
 Use private exports and `~/.local/opt/dwl-m2c/run make -j4` then the same
 wrapper for headless tests. No host configuration or display. Prior tasks
 are complete. Each returning worker takes only its new assignment.
+
+The four returning Gemini Neon High workers started at local develop
+`473618038581988857807b24ff2e8b6288158c84` in the clean M2d worktrees.
+Antigravity runs task/A2e and task/B2e. Antigravity 2 runs task/C2e and task/D2e.
