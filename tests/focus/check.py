@@ -114,6 +114,7 @@ def exercise():
     denied(f"view {output} 2".encode(), "blocked")
     denied(f"toggleview {output} 2".encode(), "blocked")
     denied(f"previous {output}".encode(), "blocked")
+    denied(b"reload", "blocked")
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as stream:
         stream.settimeout(3)
         stream.connect(str(root / "dwl-wayland-0.sock"))
@@ -129,6 +130,7 @@ def exercise():
     denied(f"view {output} 2".encode(), "locked")
     denied(f"toggleview {output} 2".encode(), "locked")
     denied(f"previous {output}".encode(), "locked")
+    denied(b"reload", "locked")
     denied(b"clients", "locked")
     denied(b"swap 1 right", "locked")
     press("alt+2", "alt+j", "alt+s", "alt+a", "1")

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Standalone tests for src/ipc/dwlctl.c against a private fake SEQPACKET server."""
+"""Standalone tests for src/ipc/dwlctl.c against a private fake SEQPACKET server and offline config check."""
 
 import os
+import re
 import select
 import shlex
 import socket
@@ -13,6 +14,11 @@ import time
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DWLCTL_SRC = os.path.join(REPO_ROOT, "src", "ipc", "dwlctl.c")
+CONFIG_SRCS = [
+    os.path.join(REPO_ROOT, "src", "config", f"{name}.c")
+    for name in ("read", "parse", "load")
+]
+TOMLC17_SRC = os.path.join(REPO_ROOT, "src", "vendor", "tomlc17", "tomlc17.c")
 IPC_REPLY_MAX = 65536
 
 
@@ -62,10 +68,34 @@ class FakeServer:
 
 def compile_dwlctl(build_dir):
     out = os.path.join(build_dir, "dwlctl")
+    tomlc17_obj = os.path.join(build_dir, "tomlc17.o")
+    cc = os.environ.get("CC", "cc")
     cflags = shlex.split(os.environ.get("CFLAGS", ""))
     ldflags = shlex.split(os.environ.get("LDFLAGS", ""))
+
+    missing = [p for p in (DWLCTL_SRC, *CONFIG_SRCS, TOMLC17_SRC) if not os.path.isfile(p)]
+    if missing:
+        raise RuntimeError("missing sources for standalone dwlctl build: " + ", ".join(missing))
+
+    vendor_cmd = [
+        cc,
+        "-std=c17",
+        "-O1",
+        "-g",
+        "-Wall",
+        "-Wextra",
+        *cflags,
+        "-c",
+        TOMLC17_SRC,
+        "-o",
+        tomlc17_obj,
+    ]
+    res = subprocess.run(vendor_cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"tomlc17 compile failed:\n{res.stderr}")
+
     cmd = [
-        os.environ.get("CC", "cc"),
+        cc,
         "-O1",
         "-g",
         "-Wpedantic",
@@ -83,6 +113,8 @@ def compile_dwlctl(build_dir):
         "-Werror",
         *cflags,
         DWLCTL_SRC,
+        *CONFIG_SRCS,
+        tomlc17_obj,
         *ldflags,
         "-o",
         out,
@@ -93,7 +125,7 @@ def compile_dwlctl(build_dir):
     return out
 
 
-def make_env(runtime_dir=None, display=None):
+def make_env(runtime_dir=None, display=None, xdg_config_home=None, home=None):
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
     for k in ("ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS"):
         if k in os.environ:
@@ -102,13 +134,18 @@ def make_env(runtime_dir=None, display=None):
         env["XDG_RUNTIME_DIR"] = runtime_dir
     if display is not None:
         env["WAYLAND_DISPLAY"] = display
+    if xdg_config_home is not None:
+        env["XDG_CONFIG_HOME"] = xdg_config_home
+    if home is not None:
+        env["HOME"] = home
     return env
 
 
-def run_ctl(binary, args, runtime_dir=None, display=None, timeout=5.0):
+def run_ctl(binary, args, runtime_dir=None, display=None, timeout=5.0,
+            xdg_config_home=None, home=None):
     return subprocess.run(
         [binary, *args],
-        env=make_env(runtime_dir, display),
+        env=make_env(runtime_dir, display, xdg_config_home, home),
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -140,13 +177,15 @@ def main():
 
         binary = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else compile_dwlctl(tmp)
 
-        # 1. --help and -h work without env vars and list view, toggleview, previous & subscribe.
+        # 1. --help and -h work without env vars and list view, toggleview, previous, subscribe, reload & config check.
         for flag in ("--help", "-h"):
             r = run_ctl(binary, [flag])
             check(r.returncode == 0 and "Usage: dwlctl" in r.stdout
                   and "view|toggleview <output-id> <mask>" in r.stdout
                   and "previous <output-id>" in r.stdout
                   and "subscribe" in r.stdout
+                  and "reload" in r.stdout
+                  and "config check [path]" in r.stdout
                   and r.stderr == "",
                   f"{flag} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
@@ -162,6 +201,8 @@ def main():
             ["toggleview", "1", "2 3"],
             ["toggleview", "1", ""],
             ["previous", "1\n"],
+            ["reload", "a b"],
+            ["reload", "a\nb"],
         ):
             r = run_ctl(binary, bad_argv, runtime_dir, display)
             check(r.returncode != 0 and r.stdout == "", f"bad argv {bad_argv!r} must fail")
@@ -170,14 +211,17 @@ def main():
         check(r.returncode != 0 and "exceeds" in r.stderr, "257-byte request must fail")
 
         # 3. Environment validation.
-        r = run_ctl(binary, ["clients"], None, display)
-        check(r.returncode != 0 and "XDG_RUNTIME_DIR" in r.stderr, "missing XDG_RUNTIME_DIR")
+        for cmd_name in ("clients", "reload"):
+            r = run_ctl(binary, [cmd_name], None, display)
+            check(r.returncode != 0 and "XDG_RUNTIME_DIR" in r.stderr,
+                  f"missing XDG_RUNTIME_DIR for {cmd_name}")
+
+            r = run_ctl(binary, [cmd_name], runtime_dir, None)
+            check(r.returncode != 0 and "WAYLAND_DISPLAY" in r.stderr,
+                  f"missing WAYLAND_DISPLAY for {cmd_name}")
 
         r = run_ctl(binary, ["clients"], "relative/path", display)
         check(r.returncode != 0 and "absolute" in r.stderr, "relative XDG_RUNTIME_DIR")
-
-        r = run_ctl(binary, ["clients"], runtime_dir, None)
-        check(r.returncode != 0 and "WAYLAND_DISPLAY" in r.stderr, "missing WAYLAND_DISPLAY")
 
         for bad_disp in ("sub/wayland-0", "../wayland-0", ".", "..", "way 0"):
             r = run_ctl(binary, ["clients"], runtime_dir, bad_disp)
@@ -188,6 +232,7 @@ def main():
         check(r.returncode != 0 and "connect" in r.stderr, "missing socket must fail")
 
         # 4. Standard ok:true queries and actions + exact wire format verification.
+        reload_reply = [b'{"ok":true,"changed":true}']
         replies = {
             b"v1 clients": b'{"ok":true,"clients":[]}',
             b"v1 outputs": b'{"ok":true,"outputs":[{"id":1}]}',
@@ -209,6 +254,7 @@ def main():
             b"v1 previous 99": b'{"ok":false,"error":"unknown_output"}',
             b"v1 previous": b'{"ok":false,"error":"invalid_request"}',
             b"v1 previous 1 2": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 reload /tmp/other.toml": b'{"ok":false,"error":"invalid_request"}',
             b"v1 subscribe extra": b'{"ok":false,"error":"invalid_request"}',
             b"v1 badcmd": b'{"ok":false,"error":"unknown"}',
             b"v1 malformed": b'{"status":"bad"}',
@@ -234,6 +280,11 @@ def main():
                 return
             elif data == b"v1 stall":
                 time.sleep(2.6)
+            elif data == b"v1 reload":
+                conn.send(reload_reply[0])
+                if hold_one_shot[0]:
+                    release_hold.wait(timeout=3.0)
+                    hold_done.set()
             elif len(data) == 256 and data.startswith(b"v1 "):
                 conn.send(b'{"ok":true,"len":256}')
             else:
@@ -264,12 +315,29 @@ def main():
                 check(srv.received[-1] == wire,
                       f"wire mismatch: got {srv.received[-1]!r} want {wire!r}")
 
-            # 4b. toggleview and previous are strictly one-shot (exit before peer closes).
+            # 4a. reload success (changed true/false) and error replies.
+            for payload, expected_rc in (
+                (b'{"ok":true,"changed":true}', 0),
+                (b'{"ok":true,"changed":false}', 0),
+                (b'{"ok":false,"error":"config"}', 1),
+                (b'{"ok":false,"error":"locked"}', 1),
+            ):
+                reload_reply[0] = payload
+                r = run_ctl(binary, ["reload"], runtime_dir, display)
+                expected_out = payload.decode("utf-8") + "\n"
+                check(r.returncode == expected_rc and r.stdout == expected_out and r.stderr == "",
+                      f"reload {payload!r} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+                check(srv.received[-1] == b"v1 reload",
+                      f"reload wire mismatch: got {srv.received[-1]!r}")
+            reload_reply[0] = b'{"ok":true,"changed":true}'
+
+            # 4b. toggleview, previous and reload are strictly one-shot (exit before peer closes).
             hold_one_shot[0] = True
             try:
-                for argv, wire in (
-                    (["toggleview", "1", "4"], b"v1 toggleview 1 4"),
-                    (["previous", "1"], b"v1 previous 1"),
+                for argv, wire, expected_payload in (
+                    (["toggleview", "1", "4"], b"v1 toggleview 1 4", replies[b"v1 toggleview 1 4"]),
+                    (["previous", "1"], b"v1 previous 1", replies[b"v1 previous 1"]),
+                    (["reload"], b"v1 reload", reload_reply[0]),
                 ):
                     release_hold.clear()
                     hold_done.clear()
@@ -280,7 +348,7 @@ def main():
                         release_hold.set()
                         hold_done.wait(timeout=2.0)
                     elapsed = time.monotonic() - t0
-                    expected_out = replies[wire].decode("utf-8") + "\n"
+                    expected_out = expected_payload.decode("utf-8") + "\n"
                     check(r.returncode == 0 and r.stdout == expected_out
                           and r.stderr == "" and elapsed < 1.0,
                           f"one-shot {argv} failed: rc={r.returncode} elapsed={elapsed:.2f}s "
@@ -297,7 +365,7 @@ def main():
                   f"256-byte exact request failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
             # 6. {"ok":false,...} prints JSON + newline to stdout and exits nonzero
-            #    (including rejected view, toggleview, previous and non-exact subscribe).
+            #    (including rejected view, toggleview, previous, reload with path, and non-exact subscribe).
             for argv, wire in (
                 (["badcmd"], b"v1 badcmd"),
                 (["view", "1", "9999"], b"v1 view 1 9999"),
@@ -309,6 +377,7 @@ def main():
                 (["previous", "99"], b"v1 previous 99"),
                 (["previous"], b"v1 previous"),
                 (["previous", "1", "2"], b"v1 previous 1 2"),
+                (["reload", "/tmp/other.toml"], b"v1 reload /tmp/other.toml"),
                 (["subscribe", "extra"], b"v1 subscribe extra"),
             ):
                 r = run_ctl(binary, argv, runtime_dir, display)
@@ -463,6 +532,144 @@ def main():
             sub_srv.close()
 
         check(not sub_srv.errors, f"sub_srv errors: {sub_srv.errors}")
+
+        # 11. Offline `dwlctl config check [PATH]` (no socket, XDG_RUNTIME_DIR, or WAYLAND_DISPLAY).
+        cfg_root = os.path.join(tmp, "cfg")
+        os.mkdir(cfg_root, 0o700)
+
+        # 11a. Wrong arity / invalid config subcommands.
+        for bad_cfg_argv in (
+            ["config"],
+            ["config", "reload"],
+            ["config", "check", "a", "b"],
+        ):
+            r = run_ctl(binary, bad_cfg_argv)
+            check(r.returncode != 0 and r.stdout == "" and "Usage: dwlctl" in r.stderr,
+                  f"bad config argv {bad_cfg_argv!r} failed: rc={r.returncode} "
+                  f"out={r.stdout!r} err={r.stderr!r}")
+
+        # 11b. Valid explicit files (empty, full [gaps], boundaries, path with spaces).
+        space_dir = os.path.join(cfg_root, "dir with spaces")
+        os.mkdir(space_dir, 0o700)
+        valid_cases = (
+            (os.path.join(cfg_root, "empty.toml"), ""),
+            (os.path.join(cfg_root, "valid.toml"), "[gaps]\ninner = 6\nouter = 17\nsmart = false\n"),
+            (os.path.join(cfg_root, "bounds.toml"), "[gaps]\ninner = 0\nouter = 256\nsmart = true\n"),
+            (os.path.join(space_dir, "config.toml"), "[gaps]\ninner = 12\n"),
+        )
+        for cfg_path, content in valid_cases:
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            check(r.returncode == 0 and r.stdout == f"{cfg_path}: ok\n" and r.stderr == "",
+                  f"valid config check {cfg_path!r} failed: rc={r.returncode} "
+                  f"out={r.stdout!r} err={r.stderr!r}")
+
+        # 11c. Missing file, empty path, and directory path diagnostics.
+        missing_cfg = os.path.join(cfg_root, "does-not-exist.toml")
+        r = run_ctl(binary, ["config", "check", missing_cfg])
+        check(r.returncode != 0 and r.stdout == ""
+              and r.stderr.startswith(f"{missing_cfg}:") and len(r.stderr.strip()) > len(missing_cfg) + 1,
+              f"missing config check failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        r = run_ctl(binary, ["config", "check", ""])
+        check(r.returncode != 0 and r.stdout == ""
+              and r.stderr.strip() != "" and not r.stderr.startswith(":"),
+              f"empty path config check failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        r = run_ctl(binary, ["config", "check", cfg_root])
+        check(r.returncode != 0 and r.stdout == ""
+              and r.stderr.startswith(f"{cfg_root}:") and len(r.stderr.strip()) > len(cfg_root) + 1,
+              f"directory config check failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        # Offline config check ignores invalid socket/display environment variables.
+        r = run_ctl(binary, ["config", "check", valid_cases[1][0]],
+                    runtime_dir="relative/path", display="bad/display")
+        check(r.returncode == 0 and r.stdout == f"{valid_cases[1][0]}: ok\n" and r.stderr == "",
+              f"offline config check with bad IPC env failed: rc={r.returncode} "
+              f"out={r.stdout!r} err={r.stderr!r}")
+
+        # 11d. Semantic and syntax error diagnostics report path:line: message on stderr.
+        invalid_line_cases = (
+            ("bad_range.toml", "[gaps]\ninner = 257\n", 2),
+            ("bad_neg.toml", "[gaps]\nouter = -1\n", 2),
+            ("bad_type.toml", '[gaps]\ninner = 4\nsmart = "yes"\n', 3),
+            ("bad_key.toml", "[gaps]\nbogus = 1\n", 2),
+            ("bad_syntax.toml", "[gaps]\ninner = @\n", 2),
+            ("dup_key.toml", "[gaps]\ninner = 1\ninner = 2\n", 3),
+        )
+        for fname, content, expected_line in invalid_line_cases:
+            cfg_path = os.path.join(cfg_root, fname)
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            prefix = f"{cfg_path}:{expected_line}: "
+            check(r.returncode != 0 and r.stdout == ""
+                  and r.stderr.startswith(prefix)
+                  and len(r.stderr.strip()) > len(prefix),
+                  f"invalid config {fname} diagnostic failed: rc={r.returncode} "
+                  f"out={r.stdout!r} err={r.stderr!r}")
+
+        # 11e. Unknown section diagnostic includes path and non-empty message.
+        bad_section = os.path.join(cfg_root, "bad_section.toml")
+        with open(bad_section, "w", encoding="utf-8") as fh:
+            fh.write("[other]\nfoo = 1\n")
+        r = run_ctl(binary, ["config", "check", bad_section])
+        check(r.returncode != 0 and r.stdout == ""
+              and re.match(rf"^{re.escape(bad_section)}(:[1-9][0-9]*)?: .+", r.stderr) is not None,
+              f"unknown section diagnostic failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        # 11f. XDG_CONFIG_HOME lookup takes precedence over HOME and reports resolved path.
+        xdg_dir = os.path.join(cfg_root, "xdg")
+        home_dir = os.path.join(cfg_root, "home")
+        os.makedirs(os.path.join(xdg_dir, "dwl"), mode=0o700)
+        os.makedirs(os.path.join(home_dir, ".config", "dwl"), mode=0o700)
+        xdg_cfg = os.path.join(xdg_dir, "dwl", "config.toml")
+        home_cfg = os.path.join(home_dir, ".config", "dwl", "config.toml")
+
+        with open(home_cfg, "w", encoding="utf-8") as fh:
+            fh.write("[gaps]\ninner = 999\n")
+        with open(xdg_cfg, "w", encoding="utf-8") as fh:
+            fh.write("[gaps]\ninner = 8\nouter = 4\nsmart = true\n")
+
+        r = run_ctl(binary, ["config", "check"], xdg_config_home=xdg_dir, home=home_dir)
+        check(r.returncode == 0 and r.stdout == f"{xdg_cfg}: ok\n" and r.stderr == "",
+              f"XDG valid lookup failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        with open(xdg_cfg, "w", encoding="utf-8") as fh:
+            fh.write("[gaps]\nouter = 300\n")
+        r = run_ctl(binary, ["config", "check"], xdg_config_home=xdg_dir, home=home_dir)
+        check(r.returncode != 0 and r.stdout == ""
+              and r.stderr.startswith(f"{xdg_cfg}:2: ")
+              and len(r.stderr.strip()) > len(f"{xdg_cfg}:2: "),
+              f"XDG invalid lookup failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        os.unlink(xdg_cfg)
+        r = run_ctl(binary, ["config", "check"], xdg_config_home=xdg_dir, home=home_dir)
+        check(r.returncode != 0 and r.stdout == ""
+              and r.stderr.startswith(f"{xdg_cfg}:")
+              and len(r.stderr.strip()) > len(xdg_cfg) + 1,
+              f"XDG missing lookup must not fall back to HOME: rc={r.returncode} "
+              f"out={r.stdout!r} err={r.stderr!r}")
+
+        # 11g. HOME/.config fallback when XDG_CONFIG_HOME is unset.
+        with open(home_cfg, "w", encoding="utf-8") as fh:
+            fh.write("[gaps]\nouter = 10\n")
+        r = run_ctl(binary, ["config", "check"], xdg_config_home=None, home=home_dir)
+        check(r.returncode == 0 and r.stdout == f"{home_cfg}: ok\n" and r.stderr == "",
+              f"HOME fallback valid failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        os.unlink(home_cfg)
+        r = run_ctl(binary, ["config", "check"], xdg_config_home=None, home=home_dir)
+        check(r.returncode != 0 and r.stdout == ""
+              and r.stderr.startswith(f"{home_cfg}:")
+              and len(r.stderr.strip()) > len(home_cfg) + 1,
+              f"HOME fallback missing failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        # 11h. Neither XDG_CONFIG_HOME nor HOME set -> clean error without crashing.
+        r = run_ctl(binary, ["config", "check"], xdg_config_home=None, home=None)
+        check(r.returncode != 0 and r.stdout == "" and r.stderr.strip() != "",
+              f"unset XDG and HOME failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
     print(f"dwlctl tests: {checks} checks, 0 failures")
     return 0

@@ -75,12 +75,13 @@ def exercise():
     with peer() as idle:
         caps = ctl("capabilities")
         assert caps["version"] == 1
-        assert {"focus", "swap", "view", "toggleview", "previous"} <= set(caps["actions"])
+        assert {"focus", "swap", "view", "toggleview", "previous", "reload"} <= set(caps["actions"])
         assert ctl("clients")["clients"] == []
         output = ctl("outputs")["outputs"][0]
         assert output["enabled"] and output["id"] == ctl("tags")["tags"][0]["output"]
         assert any(k["action"] == "swapdir" for k in ctl("bindings")["bindings"])
-        for request in (b"v1 clients\0", b"v2 clients", b"v1 spawn shell", b"x" * 257):
+        for request in (b"v1 clients\0", b"v2 clients", b"v1 spawn shell",
+                        b"v1 reload /tmp/file", b"x" * 257):
             with peer() as conn:
                 conn.send(request)
                 assert json.loads(conn.recv(1024)) == {"ok": False, "error": "invalid_request"}
@@ -103,6 +104,22 @@ def exercise():
     origin, other = initial
     assert origin["focused"] and origin["title"] == 'test "title"', initial
     assert origin["geometry"]["x"] < other["geometry"]["x"]
+    # Invalid startup input must leave both compiled gap values intact.
+    def spacing():
+        left, right = [c["geometry"] for c in ctl("clients")["clients"]]
+        return left["x"], right["x"] - left["x"] - left["width"]
+
+    assert spacing() == (8, 6)
+    config.write_text("[gaps]\nouter = 21\ninner = 13\n")
+    assert ctl("reload")["changed"]
+    wait_for(lambda: settled(2) and spacing() == (21, 13))
+    config.write_text("[gaps]\nouter = 9\ninner = -1\n")
+    failure = ctl("reload", error="config")
+    assert failure["path"] == str(config) and failure["line"] == 3, failure
+    assert "inner" in failure["message"] and spacing() == (21, 13)
+    config.write_text("")
+    assert ctl("reload")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
     ctl("focus", output["id"], "right", error="invalid_target")
     ctl("swap", other["id"], "right", error="invalid_target")
     assert ctl("clients")["clients"] == initial
@@ -139,6 +156,9 @@ with tempfile.TemporaryDirectory(prefix="dwl-ipc-", dir="/tmp") as work:
             env[key] = os.environ[key]
     path = root / "dwl-wayland-0.sock"
     children = []
+    config = root / ".config/dwl/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text("[gaps]\nouter = 42\ninner = -1\n")
     server = sp.Popen([sys.argv[1]], env=env, stdout=sp.DEVNULL)
     env["WAYLAND_DISPLAY"] = "wayland-0"
     try:

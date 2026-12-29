@@ -77,6 +77,13 @@ writebox(struct json *j, struct wlr_box b)
 	json_printf(j, "{\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}", b.x, b.y, b.width, b.height);
 }
 
+static int
+controlblocked(void)
+{
+	return exclusivekeyboard() || grabc || seat->drag || resize_owner
+			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat);
+}
+
 static ActionResult
 controlview(const struct ipc_request *request)
 {
@@ -84,10 +91,40 @@ controlview(const struct ipc_request *request)
 			|| (request->op == IPC_PREVIOUS ? request->mask != 0
 				: !request->mask || (request->mask & ~selmon->views.tag_mask)))
 		return ActionInvalidTarget;
-	if (exclusivekeyboard() || grabc || seat->drag || resize_owner
-			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat))
+	if (controlblocked())
 		return ActionBlocked;
 	return changeview(request->mask, request->op == IPC_TOGGLEVIEW);
+}
+
+static void
+controlreload(struct json *j)
+{
+	struct gap_config next;
+	struct config_error error;
+	Monitor *m;
+	int changed;
+
+	if (controlblocked()) {
+		json_printf(j, "{\"ok\":false,\"error\":\"blocked\"}");
+		return;
+	}
+	if (config_load(NULL, &default_gaps, &next, &error) != CONFIG_OK) {
+		json_printf(j, "{\"ok\":false,\"error\":\"config\",\"path\":");
+		json_string(j, error.path);
+		json_printf(j, ",\"line\":%d,\"message\":", error.line);
+		json_string(j, error.message);
+		json_printf(j, "}");
+		return;
+	}
+	changed = next.inner != gaps.inner || next.outer != gaps.outer || next.smart != gaps.smart;
+	if (changed) {
+		gaps = next;
+		wl_list_for_each(m, &mons, link)
+			if (m->wlr_output->enabled)
+				arrange(m);
+		schedulestatus();
+	}
+	json_printf(j, "{\"ok\":true,\"changed\":%s}", changed ? "true" : "false");
 }
 
 static int
@@ -104,11 +141,15 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	if (request->op == IPC_CAPABILITIES) {
 		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
 				"\"tags\",\"bindings\",\"capabilities\"],"
-				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\"],\"events\":[\"state\"]}");
+				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\",\"reload\"],\"events\":[\"state\"]}");
 		return 0;
 	}
 	if (locked) {
 		json_printf(j, "{\"ok\":false,\"error\":\"locked\"}");
+		return 0;
+	}
+	if (request->op == IPC_RELOAD) {
+		controlreload(j);
 		return 0;
 	}
 	if (request->op == IPC_SUBSCRIBE)

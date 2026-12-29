@@ -16,20 +16,31 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-SRC = dwl.c src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
-HEADERS = src/actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
+CONFIG_SRC = src/config/read.c src/config/parse.c src/config/load.c tomlc17.o
+CONFIG_HEADERS = src/config/runtime.h src/vendor/tomlc17/tomlc17.h
+
+SRC = dwl.c $(CONFIG_SRC) src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
+HEADERS = $(CONFIG_HEADERS) src/actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
 all: dwl dwlctl
 
 .PHONY: check check-ipc check-focus check-swallow check-windows check-outputs check-pointer check-input check-unit check-smoke-verify
-dwlctl: src/ipc/dwlctl.c src/ipc/protocol.h src/layouts/direction.h
-	$(CC) $(CPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS) src/ipc/dwlctl.c $(LDFLAGS) -o $@
+tomlc17.o: src/vendor/tomlc17/tomlc17.c src/vendor/tomlc17/tomlc17.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Wpedantic -c src/vendor/tomlc17/tomlc17.c -o $@
+
+dwlctl: $(CONFIG_SRC) $(CONFIG_HEADERS) src/ipc/dwlctl.c src/ipc/protocol.h src/layouts/direction.h
+	$(CC) $(CPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS) src/ipc/dwlctl.c $(CONFIG_SRC) $(LDFLAGS) -o $@
 check-ipc: dwl dwlctl
 	python3 tests/ipc/test_ctl.py ./dwlctl
 	python3 tests/ipc/check.py ./dwl ./dwlctl
 	python3 tests/ipc/watch.py ./dwl ./dwlctl
-check-unit:
+	python3 tests/config/reload.py ./dwl ./dwlctl
+check-unit: tomlc17.o
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	for test in read parse; do \
+		$(CC) -Isrc/config $(DWLDEVCFLAGS) $(CFLAGS) tests/config/test_$$test.c $(CONFIG_SRC) $(LDFLAGS) -o "$$dir/config-$$test"; \
+		"$$dir/config-$$test"; \
+	done; \
 	for test in parse json; do \
 		$(CC) -Isrc/ipc $(DWLDEVCFLAGS) $(CFLAGS) tests/ipc/test_$$test.c src/ipc/$$test.c $(LDFLAGS) -o "$$dir/$$test"; \
 		"$$dir/$$test"; \

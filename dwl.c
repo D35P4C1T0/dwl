@@ -88,6 +88,7 @@
 #include "src/layouts/weights.h"
 #include "src/layouts/floating.h"
 #include "src/actions.h"
+#include "src/config/runtime.h"
 #include "src/ipc/server.h"
 #include "src/render/pacing.h"
 #include "src/render/dim.h"
@@ -623,6 +624,9 @@ static struct wlr_xwayland *xwayland;
 #ifndef SMART_GAPS
 #define SMART_GAPS 1
 #endif
+
+static const struct gap_config default_gaps = { INNER_GAP, OUTER_GAP, SMART_GAPS };
+static struct gap_config gaps;
 
 #ifndef DIM_INACTIVE
 #define DIM_INACTIVE 0.15f
@@ -4026,8 +4030,8 @@ arrangetiles(Monitor *m, int center)
 	int64_t weights[DWL_COLUMNS_MAX] = {0};
 	int used[DWL_COLUMNS_MAX] = {0};
 	int n = 0, i = 0, columns, rows, masters, col, ygap;
-	int inner = p->gaps_disabled ? 0 : INNER_GAP;
-	int outer = p->gaps_disabled ? 0 : OUTER_GAP;
+	int inner = p->gaps_disabled ? 0 : gaps.inner;
+	int outer = p->gaps_disabled ? 0 : gaps.outer;
 	int minimum = 1 + 2 * (int)borderpx;
 	Client *c;
 
@@ -4042,7 +4046,7 @@ arrangetiles(Monitor *m, int center)
 	if (center && masters && n - masters >= 2)
 		columns = 3;
 	rows = MAX(masters, columns == 3 ? (n - masters + 1) / 2 : n - masters);
-	if (SMART_GAPS && n == 1)
+	if (gaps.smart && n == 1)
 		outer = 0;
 	outer = tile_gap(area.width, columns, minimum, outer, 1);
 	outer = tile_gap(area.height, rows, minimum, outer, 1);
@@ -5112,6 +5116,7 @@ xwaylandready(struct wl_listener *listener, void *data)
 int
 main(int argc, char *argv[])
 {
+	struct config_error error;
 	char *startup_cmd = NULL;
 	int c;
 
@@ -5155,6 +5160,13 @@ main(int argc, char *argv[])
 	/* Wayland requires XDG_RUNTIME_DIR for creating its communications socket */
 	if (!getenv("XDG_RUNTIME_DIR"))
 		die("XDG_RUNTIME_DIR must be set");
+	gaps = default_gaps;
+	if (config_load(NULL, &default_gaps, &gaps, &error) == CONFIG_ERROR) {
+		fprintf(stderr, "dwl: %s", error.path[0] ? error.path : "config");
+		if (error.line > 0)
+			fprintf(stderr, ":%d", error.line);
+		fprintf(stderr, ": %s (using compiled defaults)\n", error.message);
+	}
 	setup();
 	run(startup_cmd);
 	cleanup();

@@ -1,16 +1,18 @@
 /*
- * Standalone control-socket CLI for dwl (C2a/C2b/C2c).
+ * Standalone control-socket CLI for dwl (C2a/C2b/C2c/C2d).
  * See LICENSE file for copyright and license details.
  *
- * Joins argv with IPC_VERSION, validates token characters, connects to
- * IPC_SOCKET_FMT under absolute XDG_RUNTIME_DIR and basename WAYLAND_DISPLAY,
- * checks peer euid via SO_PEERCRED, exchanges SOCK_SEQPACKET message(s),
- * and prints and flushes each JSON reply plus newline to stdout.
+ * Handles offline `config check [path]` via config_load, or joins argv with
+ * IPC_VERSION, validates token characters, connects to IPC_SOCKET_FMT under
+ * absolute XDG_RUNTIME_DIR and basename WAYLAND_DISPLAY, checks peer euid via
+ * SO_PEERCRED, exchanges SOCK_SEQPACKET message(s), and prints and flushes
+ * each JSON reply plus newline to stdout.
  */
 
 #define _GNU_SOURCE
 
 #include "protocol.h"
+#include "../config/runtime.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -47,11 +49,39 @@ static void
 usage(FILE *fp)
 {
 	fprintf(fp,
-		"Usage: dwlctl clients|outputs|tags|bindings|capabilities|subscribe\n"
+		"Usage: dwlctl clients|outputs|tags|bindings|capabilities|subscribe|reload\n"
 		"       dwlctl focus|swap <id> <left|right|up|down>\n"
 		"       dwlctl view|toggleview <output-id> <mask>\n"
 		"       dwlctl previous <output-id>\n"
+		"       dwlctl config check [path]\n"
 		"       dwlctl --help\n");
+}
+
+static int
+cmd_config_check(int argc, char *argv[])
+{
+	const struct gap_config defaults = {0};
+	struct gap_config parsed;
+	struct config_error err;
+	const char *path;
+
+	if (argc < 3 || strcmp(argv[2], "check") != 0 || argc > 4) {
+		usage(stderr);
+		return 2;
+	}
+	path = argc == 4 ? argv[3] : NULL;
+	if (config_load(path, &defaults, &parsed, &err) == CONFIG_OK) {
+		if (printf("%s: ok\n", err.path) < 0 || fflush(stdout) != 0) {
+			fprintf(stderr, "dwlctl: failed writing stdout\n");
+			return 1;
+		}
+		return 0;
+	}
+	fprintf(stderr, "%s", err.path[0] ? err.path : "dwlctl");
+	if (err.line > 0)
+		fprintf(stderr, ":%d", err.line);
+	fprintf(stderr, ": %s\n", err.message);
+	return 1;
 }
 
 static int
@@ -328,6 +358,8 @@ main(int argc, char *argv[])
 		usage(stderr);
 		return 2;
 	}
+	if (strcmp(argv[1], "config") == 0)
+		return cmd_config_check(argc, argv);
 
 	if (build_request(argc, argv, req, sizeof(req), &req_len) < 0)
 		return 1;
