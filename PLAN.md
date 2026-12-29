@@ -159,3 +159,11 @@ Extract one subsystem at a time. Keep wlroots listeners on the Wayland event loo
 - [MangoWM source and docs](https://github.com/mangowm/mango) and [dwl patches](https://codeberg.org/dwl/dwl-patches) for comparison and implementation research.
 - [Niri](https://github.com/niri-wm/niri) for scrolling, overview, and capture rules. [i3](https://i3wm.org/docs/userguide.html) and [Sway IPC](https://man.archlinux.org/man/sway-ipc.7.en) for groups, modes, and command semantics.
 - [Emacs Winner Mode](https://doc.emacsen.de/30.2/fun/winner-mode.html) for layout history, [Hammerspoon hints](https://www.hammerspoon.org/docs/hs.hints.html) for keyboard selection, and [FancyZones](https://learn.microsoft.com/en-us/windows/powertoys/fancyzones) for drag targets.
+
+## M7 — Launch the dwl website on GitHub Pages
+
+- [ ] Use [Franca’s landing page](https://d35p4c1t0.github.io/Franca/) as the design reference. Adapt its bold headline, numbered feature examples, and full-size screenshots to dwl. Open with “Keep the tags. Skip the restart.” and a direct link to installation instructions.
+- [ ] Show real dwl sessions. Demonstrate switching between per-tag layouts, remapping a shortcut without restarting, and moving a window with `dwlctl`. Pair each example with the keys or command a visitor can try.
+- [ ] Publish the responsive site on GitHub Pages after M6. Link to installation, configuration, migration from upstream dwl, and the source. Update the README and GitHub repository homepage to point to the live site.
+
+**Exit test** — Open the published site on desktop and mobile. Verify screenshots and links load under the GitHub Pages project path. Using only the keyboard, reach the installation guide and find a working shortcut example.
