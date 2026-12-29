@@ -177,7 +177,7 @@ def main():
 
         binary = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else compile_dwlctl(tmp)
 
-        # 1. --help and -h work without env vars and list view, toggleview, previous, subscribe, reload & config check.
+        # 1. --help and -h work without env vars and list all commands.
         for flag in ("--help", "-h"):
             r = run_ctl(binary, [flag])
             check(r.returncode == 0 and "Usage: dwlctl" in r.stdout
@@ -186,6 +186,7 @@ def main():
                   and "subscribe" in r.stdout
                   and "reload" in r.stdout
                   and "config check [path]" in r.stdout
+                  and "config show" in r.stdout
                   and r.stderr == "",
                   f"{flag} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
@@ -211,14 +212,14 @@ def main():
         check(r.returncode != 0 and "exceeds" in r.stderr, "257-byte request must fail")
 
         # 3. Environment validation.
-        for cmd_name in ("clients", "reload"):
-            r = run_ctl(binary, [cmd_name], None, display)
+        for argv in (["clients"], ["reload"], ["config", "show"]):
+            r = run_ctl(binary, argv, None, display)
             check(r.returncode != 0 and "XDG_RUNTIME_DIR" in r.stderr,
-                  f"missing XDG_RUNTIME_DIR for {cmd_name}")
+                  f"missing XDG_RUNTIME_DIR for {argv}")
 
-            r = run_ctl(binary, [cmd_name], runtime_dir, None)
+            r = run_ctl(binary, argv, runtime_dir, None)
             check(r.returncode != 0 and "WAYLAND_DISPLAY" in r.stderr,
-                  f"missing WAYLAND_DISPLAY for {cmd_name}")
+                  f"missing WAYLAND_DISPLAY for {argv}")
 
         r = run_ctl(binary, ["clients"], "relative/path", display)
         check(r.returncode != 0 and "absolute" in r.stderr, "relative XDG_RUNTIME_DIR")
@@ -233,6 +234,9 @@ def main():
 
         # 4. Standard ok:true queries and actions + exact wire format verification.
         reload_reply = [b'{"ok":true,"changed":true}']
+        config_show_reply = [
+            b'{"ok":true,"watching":true,"gaps":{"inner":6,"outer":8,"smart":true}}'
+        ]
         replies = {
             b"v1 clients": b'{"ok":true,"clients":[]}',
             b"v1 outputs": b'{"ok":true,"outputs":[{"id":1}]}',
@@ -285,6 +289,11 @@ def main():
                 if hold_one_shot[0]:
                     release_hold.wait(timeout=3.0)
                     hold_done.set()
+            elif data == b"v1 config show":
+                conn.send(config_show_reply[0])
+                if hold_one_shot[0]:
+                    release_hold.wait(timeout=3.0)
+                    hold_done.set()
             elif len(data) == 256 and data.startswith(b"v1 "):
                 conn.send(b'{"ok":true,"len":256}')
             else:
@@ -315,7 +324,7 @@ def main():
                 check(srv.received[-1] == wire,
                       f"wire mismatch: got {srv.received[-1]!r} want {wire!r}")
 
-            # 4a. reload success (changed true/false) and error replies.
+            # 4a. reload and config show success and error replies.
             for payload, expected_rc in (
                 (b'{"ok":true,"changed":true}', 0),
                 (b'{"ok":true,"changed":false}', 0),
@@ -331,13 +340,34 @@ def main():
                       f"reload wire mismatch: got {srv.received[-1]!r}")
             reload_reply[0] = b'{"ok":true,"changed":true}'
 
-            # 4b. toggleview, previous and reload are strictly one-shot (exit before peer closes).
+            for payload, expected_rc in (
+                (b'{"ok":true,"watching":true,"gaps":{"inner":6,"outer":8,"smart":true}}', 0),
+                (b'{"ok":true,"watching":false,"gaps":{"inner":0,"outer":0,"smart":false}}', 0),
+                (b'{"ok":false,"error":"locked"}', 1),
+            ):
+                config_show_reply[0] = payload
+                r = run_ctl(binary, ["config", "show"], runtime_dir, display)
+                expected_out = payload.decode("utf-8") + "\n"
+                check(r.returncode == expected_rc and r.stdout == expected_out and r.stderr == "",
+                      f"config show {payload!r} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+                check(srv.received[-1] == b"v1 config show",
+                      f"config show wire mismatch: got {srv.received[-1]!r}")
+            config_show_reply[0] = b'{"ok":true,"watching":true,"gaps":{"inner":6,"outer":8,"smart":true}}'
+
+            n_recv = len(srv.received)
+            r = run_ctl(binary, ["config", "show", "extra"], runtime_dir, display)
+            check(r.returncode == 2 and r.stdout == "" and "Usage: dwlctl" in r.stderr
+                  and len(srv.received) == n_recv,
+                  f"config show extra contacted server: rc={r.returncode} err={r.stderr!r}")
+
+            # 4b. toggleview, previous, reload and config show are strictly one-shot (exit before peer closes).
             hold_one_shot[0] = True
             try:
                 for argv, wire, expected_payload in (
                     (["toggleview", "1", "4"], b"v1 toggleview 1 4", replies[b"v1 toggleview 1 4"]),
                     (["previous", "1"], b"v1 previous 1", replies[b"v1 previous 1"]),
                     (["reload"], b"v1 reload", reload_reply[0]),
+                    (["config", "show"], b"v1 config show", config_show_reply[0]),
                 ):
                     release_hold.clear()
                     hold_done.clear()
@@ -541,6 +571,7 @@ def main():
         for bad_cfg_argv in (
             ["config"],
             ["config", "reload"],
+            ["config", "show", "extra"],
             ["config", "check", "a", "b"],
         ):
             r = run_ctl(binary, bad_cfg_argv)

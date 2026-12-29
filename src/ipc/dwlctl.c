@@ -1,5 +1,5 @@
 /*
- * Standalone control-socket CLI for dwl (C2a/C2b/C2c/C2d).
+ * Standalone control-socket CLI for dwl (C2a/C2b/C2c/C2d/C2e).
  * See LICENSE file for copyright and license details.
  *
  * Handles offline `config check [path]` via config_load, or joins argv with
@@ -54,6 +54,7 @@ usage(FILE *fp)
 		"       dwlctl view|toggleview <output-id> <mask>\n"
 		"       dwlctl previous <output-id>\n"
 		"       dwlctl config check [path]\n"
+		"       dwlctl config show\n"
 		"       dwlctl --help\n");
 }
 
@@ -358,7 +359,8 @@ main(int argc, char *argv[])
 		usage(stderr);
 		return 2;
 	}
-	if (strcmp(argv[1], "config") == 0)
+	if (strcmp(argv[1], "config") == 0
+			&& !(argc == 3 && strcmp(argv[2], "show") == 0))
 		return cmd_config_check(argc, argv);
 
 	if (build_request(argc, argv, req, sizeof(req), &req_len) < 0)
