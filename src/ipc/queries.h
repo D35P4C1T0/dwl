@@ -81,12 +81,13 @@ static ActionResult
 controlview(const struct ipc_request *request)
 {
 	if (!selmon || !selmon->wlr_output->enabled || selmon->id != request->id
-			|| !request->mask || (request->mask & ~selmon->views.tag_mask))
+			|| (request->op == IPC_PREVIOUS ? request->mask != 0
+				: !request->mask || (request->mask & ~selmon->views.tag_mask)))
 		return ActionInvalidTarget;
 	if (exclusivekeyboard() || grabc || seat->drag || resize_owner
 			|| wlr_seat_keyboard_has_grab(seat) || wlr_seat_pointer_has_grab(seat))
 		return ActionBlocked;
-	return changeview(request->mask, 0);
+	return changeview(request->mask, request->op == IPC_TOGGLEVIEW);
 }
 
 static int
@@ -96,11 +97,14 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	Monitor *m;
 	ActionResult result;
 	int first = 1;
+	int view_action = request->op == IPC_VIEW || request->op == IPC_TOGGLEVIEW
+			|| request->op == IPC_PREVIOUS;
 	const char *field;
 
 	if (request->op == IPC_CAPABILITIES) {
 		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
-				"\"tags\",\"bindings\",\"capabilities\"],\"actions\":[\"focus\",\"swap\",\"view\"],\"events\":[\"state\"]}");
+				"\"tags\",\"bindings\",\"capabilities\"],"
+				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\"],\"events\":[\"state\"]}");
 		return 0;
 	}
 	if (locked) {
@@ -109,8 +113,8 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	}
 	if (request->op == IPC_SUBSCRIBE)
 		return 1;
-	if (request->op == IPC_SWAP || request->op == IPC_FOCUS || request->op == IPC_VIEW) {
-		if (request->op == IPC_VIEW)
+	if (request->op == IPC_SWAP || request->op == IPC_FOCUS || view_action) {
+		if (view_action)
 			result = controlview(request);
 		else
 			result = dispatchdirection((DirectionAction){

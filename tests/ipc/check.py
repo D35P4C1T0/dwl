@@ -73,7 +73,9 @@ def exercise():
     wait_for(path.is_socket)
     assert path.stat().st_mode & 0o777 == 0o600
     with peer() as idle:
-        assert ctl("capabilities")["version"] == 1
+        caps = ctl("capabilities")
+        assert caps["version"] == 1
+        assert {"focus", "swap", "view", "toggleview", "previous"} <= set(caps["actions"])
         assert ctl("clients")["clients"] == []
         output = ctl("outputs")["outputs"][0]
         assert output["enabled"] and output["id"] == ctl("tags")["tags"][0]["output"]
