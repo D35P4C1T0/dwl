@@ -10,7 +10,7 @@ primarily in terms of functionality, and secondarily in terms of
 philosophy. Like [dwm], dwl is:
 
 - Easy to understand, hack on, and extend with patches
-- Compiled defaults in `config.h` and runtime gap settings in TOML
+- Compiled defaults in `config.h` and runtime gaps and shortcuts in TOML
 - Tied to as few external dependencies as possible
 
 ## Getting Started:
@@ -238,7 +238,7 @@ dwl logs a warning and continues without IPC.
 
 ## Configuration
 
-To change tile spacing without restarting dwl, save a file at
+To change tile spacing or shortcuts without restarting dwl, save a file at
 `$XDG_CONFIG_HOME/dwl/config.toml`. When `XDG_CONFIG_HOME` is unset,
 empty or relative, use `$HOME/.config/dwl/config.toml`.
 
@@ -247,12 +247,30 @@ empty or relative, use `$HOME/.config/dwl/config.toml`.
 inner = 6
 outer = 8
 smart = true
+
+[bindings]
+"Alt+j" = "previous"
+"Super+Left" = "focus-left"
+"Shift+Super+Right" = "swap-right"
 ```
 
 `inner` sets the spacing between tiles and `outer` sets the margin around
 them. Both accept integers from 0 to 256 pixels. Set `smart = false` to
-keep the margin when only one tile is visible. Alt+G still toggles gaps
-for the current profile.
+keep the margin when only one tile is visible. By default Alt+G toggles
+gaps for the current profile.
+
+The optional `[bindings]` table accepts up to 64 shortcuts. Quote each
+shortcut and join the modifiers and key with `+` without spaces. Include
+`Alt` or `Super`. You can also use `Ctrl` and `Shift`. Use each modifier
+once, in any order. Keys can be ASCII letters, digits, `Left`, `Right`,
+`Up`, `Down`, `Tab`, `Return` or `space`. Case is ignored for keys and
+modifiers, so `Alt+Shift+j` and `shift+alt+J` conflict.
+
+Actions must be lowercase. Use `previous` to switch to the previous tag
+selection, `togglegaps` to toggle spacing, or `focus-` and `swap-` with
+a direction (`left`, `right`, `up` or `down`). Commands cannot be launched
+from this table. Run `dwlctl bindings` to see effective shortcuts. A runtime
+shortcut replaces the matching normal binding. Resize mode keeps priority.
 
 Run `dwlctl config check` to validate the file offline. You can also check
 another file with `dwlctl config check PATH`. In a running session,
@@ -268,8 +286,9 @@ exclusive keyboard input, grabs and interactive resizing. Invalid or missing
 files leave the last settings in place. Correcting or recreating the file
 resumes automatic updates.
 
-Only the three keys above are supported. Each load starts from the compiled
-defaults, so an empty file restores them. The file must be a regular UTF-8
+Gaps and shortcuts take effect together. A failed reload preserves both.
+Each load starts from compiled defaults, so removing an override restores
+the original shortcut. The file must be a regular UTF-8
 file of at most 256 KiB. At startup a missing or invalid file leaves the
 defaults in effect. Other settings still require editing `config.h`,
 rebuilding and starting a new session.

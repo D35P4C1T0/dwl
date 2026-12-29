@@ -258,3 +258,23 @@ watching. Temporary uninstall succeeded.
 All four clean matrix lanes passed at ae77917, including 373 IPC parser
 checks and 140 CLI checks. The sanitizer build retained the compiler
 warning at util.h:25 already recorded for M2d.
+
+## M2f runtime shortcuts
+
+At befcfe9 all four clean matrix lanes passed, including strict sanitizer
+leak checks. The existing compiler warning at util.h:25 remains. The
+configuration parser passed 692 checks and the CLI passed 157. A staged
+install passed the headless IPC test and uninstalled successfully. The
+two-output exit test also passed.
+
+Run `make check-unit check-ipc check-focus` with shipped defaults. These
+tests exercise startup, watched shortcut changes, normalized conflicts,
+rollback of both sections, restoration of compiled bindings, and swap
+parity with IPC. As described in docs/design/toml.md, identical TOML keys
+fail during parsing at the second line. Distinct spellings of the same
+shortcut reach semantic validation and report both lines and a correction.
+
+A separate virtual keyboard probe held Alt+j for two seconds while
+reloading its action from focusstack to focus-left. Focus stayed on the
+right until a fresh press moved it left. Removing the repeat generation
+check in a temporary build reproduced the unwanted focus change.

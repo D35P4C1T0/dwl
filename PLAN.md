@@ -72,7 +72,7 @@ Completed on local develop. See [M1 verification](TESTING.md#m1-focus-precedence
 - [x] Bound subscription queues and disconnect stalled subscribers.
 - [x] Load TOML gap settings from `$XDG_CONFIG_HOME/dwl/config.toml` with the standard home fallback. Keep compiled defaults, validate offline with `dwlctl config check` and apply with `dwlctl reload`. See D14 for parser selection.
 - [x] Watch the configuration file with `dwl -w`, handle atomic replacement and report active settings with `dwlctl config show`.
-- [ ] Parse and validate a complete candidate before applying it. Report file, line, field, conflicting binding, and suggested correction. Roll back failed changes. Never rerun startup commands implicitly.
+- [x] Parse and validate a complete candidate before applying it. Report file, line, field, conflicting binding, and suggested correction. Roll back failed changes. Never rerun startup commands implicitly.
 - [ ] Expand rules to match app ID, title, role, output, and XWayland class. Separate initial placement from dynamic styling. Explain matching rules and precedence through `dwlctl inspect`. Add per-device input and keyboard profiles.
 
 **Exit test** — Perform the same swap by keyboard and IPC and compare the resulting state. Invalid reloads, disconnected subscribers, and malformed messages must leave the session responsive and unchanged.

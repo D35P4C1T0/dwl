@@ -95,7 +95,8 @@ change can start another transaction before a query reaches the server.
 The compositor and offline checker share [config_load](src/config/load.c).
 The reader opens a regular file nonblocking and checks the 256 KiB limit
 both before and during the read. The parser validates a fresh copy of the
-compiled gap defaults. Its result owns only integers. The TOML tree and
+compiled defaults. Its result owns all values, including shortcut names.
+The TOML tree and
 input buffer are freed before the caller receives the candidate.
 
 At startup, missing or invalid input preserves the compiled settings.
@@ -103,9 +104,9 @@ A running compositor accepts only the exact packet `v1 reload`. It checks
 lock and input ownership before opening its own configuration. Failed
 loads return `error: config` with a path, line (zero if unavailable) and
 message. An identical candidate returns `changed: false`. Neither case
-schedules layout work. A change replaces all three gap settings together,
-preserves each profile's gap toggle, arranges enabled outputs and follows
-the usual settled notification path. This operation never calls startup
+schedules layout work. Gaps and shortcuts change together, preserving each
+profile's gap toggle. Gap changes arrange enabled outputs. Either change
+follows the usual settled notification path. This operation never calls startup
 or applies hardware changes.
 
 ## M2e watch lifecycle
@@ -124,3 +125,16 @@ transaction handling. A failed timer setup or rearm leaves manual reload
 available. Cleanup removes the timer before display destruction.
 The read-only `v1 config show` request reports the live timer and global
 gap values without reading the file. Lock denial precedes the query.
+
+## M2f runtime shortcuts
+
+The offline checker and compositor normalize modifier order and key names
+before checking conflicts. The compositor resolves all XKB names before
+publishing a replacement table. Equivalent mappings in a different order
+leave the active table and its generation unchanged. Keyboard repeat stops
+if the generation changed since the press. Previous view and gap toggles
+run once per press.
+
+Resize bindings take priority over runtime shortcuts, then compiled keys
+and layout shortcuts. The bindings query hides overridden normal entries.
+Only the fixed action table can dispatch a runtime shortcut.

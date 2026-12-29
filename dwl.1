@@ -65,6 +65,22 @@ in
 .Pa $XDG_CONFIG_HOME/dwl/config.toml
 or, when the base directory is unset or relative,
 .Pa $HOME/.config/dwl/config.toml .
+.Pp
+Under
+.Li [bindings]
+map up to 64 quoted shortcuts to lowercase actions, for example
+.Li \(dqAlt+j\(dq = \(dqprevious\(dq .
+Join modifiers and key with plus signs without spaces.
+Include Alt or Super and optionally Ctrl and Shift.
+Use a letter, digit, Left, Right, Up, Down, Tab, Return or space.
+Modifier order and shortcut case are ignored.
+Actions are previous, togglegaps, focus-left, focus-right, focus-up,
+focus-down, swap-left, swap-right, swap-up and swap-down.
+Overrides replace matching normal shortcuts and yield to resize bindings.
+Use
+.Cm dwlctl bindings
+to list effective shortcuts.
+.Pp
 Run
 .Cm dwlctl config check
 to validate the file and
@@ -79,7 +95,7 @@ samples 250 milliseconds apart.
 By default, reloads are manual.
 Run
 .Cm dwlctl config show
-to read the active global settings and watch status.
+to read the active global gap settings and watch status.
 .Pp
 The default key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact
