@@ -89,3 +89,21 @@ schedule one idle callback if subscribers exist. If geometry is pending,
 transaction application schedules the next attempt. Events are refresh
 hints and may repeat or combine. Requery on ready and state. A later
 change can start another transaction before a query reaches the server.
+
+## M2d runtime configuration
+
+The compositor and offline checker share [config_load](src/config/load.c).
+The reader opens a regular file nonblocking and checks the 256 KiB limit
+both before and during the read. The parser validates a fresh copy of the
+compiled gap defaults. Its result owns only integers. The TOML tree and
+input buffer are freed before the caller receives the candidate.
+
+At startup, missing or invalid input preserves the compiled settings.
+A running compositor accepts only the exact packet `v1 reload`. It checks
+lock and input ownership before opening its own configuration. Failed
+loads return `error: config` with a path, line (zero if unavailable) and
+message. An identical candidate returns `changed: false`. Neither case
+schedules layout work. A change replaces all three gap settings together,
+preserves each profile's gap toggle, arranges enabled outputs and follows
+the usual settled notification path. This operation never calls startup
+or applies hardware changes.

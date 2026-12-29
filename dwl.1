@@ -51,6 +51,27 @@ Users are encouraged to customize
 .Nm
 by editing the sources, in particular
 .Pa config.h .
+.Pp
+To override tile spacing, set integer
+.Va inner
+and
+.Va outer
+values from 0 to 256 and a boolean
+.Va smart
+under
+.Li [gaps]
+in
+.Pa $XDG_CONFIG_HOME/dwl/config.toml
+or, when the base directory is unset or relative,
+.Pa $HOME/.config/dwl/config.toml .
+Run
+.Cm dwlctl config check
+to validate the file and
+.Cm dwlctl reload
+to apply it.
+Omitted settings revert to compiled defaults.
+Failed reloads preserve the current settings.
+.Pp
 The default key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact
 .It Mod-[1-9]

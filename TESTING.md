@@ -221,3 +221,21 @@ mixed unknown bits and unchanged history after errors. A temporary
 DESTDIR install passed the watch test and a separate two-output check.
 The selected output followed masks 1, 2, 3, 1, 3 while the other stayed
 on 1 and rejected both new actions. Temporary uninstall succeeded.
+
+## M2d runtime gap settings
+
+Run `make check-unit check-ipc check-focus` with shipped defaults.
+The tests use private XDG and home directories. The two-tile case
+intentionally logs a line 3 error at startup and verifies the default
+spacing. The single-tile test checks smart gaps, settled notifications,
+no events for unchanged or rejected candidates, recovery and one startup
+invocation. Lock and exclusive layer tests verify denial before file I/O.
+
+At b95c8c8 the native, XWayland, strict ASan/UBSan and distribution lanes
+passed. This included bounded file reads, 680 configuration parser checks,
+361 IPC parser checks and 128 CLI checks. The sanitizer build retained the
+existing compiler warning at util.h:25 seen on f03eceb. The standalone
+CLI suite, 31-tag two-output scenario and both swallowing modes passed
+separately. A temporary DESTDIR install passed tests/config/reload.py
+before uninstall. On the old compositor the same test detected the
+missing 17-pixel startup inset.

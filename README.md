@@ -10,7 +10,7 @@ primarily in terms of functionality, and secondarily in terms of
 philosophy. Like [dwm], dwl is:
 
 - Easy to understand, hack on, and extend with patches
-- One C source file configurable via `config.h`
+- Compiled defaults in `config.h` and runtime gap settings in TOML
 - Tied to as few external dependencies as possible
 
 ## Getting Started:
@@ -39,7 +39,7 @@ dwl has the following dependencies:
 - wlroots (compiled with the libinput backend)
 - xkbcommon
 - wayland-protocols (compile-time only)
-- pkg-config (compile-time only)
+- pkg-config and a C17 compiler for the bundled [tomlc17](src/vendor/tomlc17/) parser (compile-time only)
 
 dwl has the following additional dependencies if XWayland support is enabled:
 - libxcb
@@ -231,16 +231,40 @@ unlocking. Slow readers can also lose their connection.
 
 The socket at `$XDG_RUNTIME_DIR/dwl-$WAYLAND_DISPLAY.sock` is available
 to **all processes running as your user**. They can read window titles
-and change focus, swap tiles and select tags. Only capabilities are available while locked.
+and change focus, swap tiles, select tags and request a configuration reload.
+Only capabilities are available while locked.
 If the runtime directory is not private or the socket cannot be created,
 dwl logs a warning and continues without IPC.
 
 ## Configuration
 
-All configuration is done by editing `config.h` and recompiling, in the same
-manner as [dwm]. There is no way to separately restart the window manager in
-Wayland without restarting the entire display server, so any changes will take
-effect the next time dwl is executed.
+To change tile spacing without restarting dwl, save a file at
+`$XDG_CONFIG_HOME/dwl/config.toml`. When `XDG_CONFIG_HOME` is unset,
+empty or relative, use `$HOME/.config/dwl/config.toml`.
+
+```toml
+[gaps]
+inner = 6
+outer = 8
+smart = true
+```
+
+`inner` sets the spacing between tiles and `outer` sets the margin around
+them. Both accept integers from 0 to 256 pixels. Set `smart = false` to
+keep the margin when only one tile is visible. Alt+G still toggles gaps
+for the current profile.
+
+Run `dwlctl config check` to validate the file offline. You can also check
+another file with `dwlctl config check PATH`. In a running session,
+`dwlctl reload` reads the compositor's own file and updates all enabled
+outputs. It never runs the startup command again. Edits require an explicit
+reload. A failed reload leaves the last settings in place.
+
+Only the three keys above are supported. Each load starts from the compiled
+defaults, so an empty file restores them. The file must be a regular UTF-8
+file of at most 256 KiB. At startup a missing or invalid file leaves the
+defaults in effect. Other settings still require editing `config.h`,
+rebuilding and starting a new session.
 
 As in the [dwm] community, we encourage users to share patches they have
 created. Check out the [dwl-patches] repository!

@@ -4,7 +4,7 @@ D2c compared three C parsers for D08. Select [tomlc17 R261116](https://github.co
 The evaluated [upstream snapshot](https://github.com/cktan/tomlc17/tree/93f6a3eedeaeba594cd6b8831222e1e036823142)
 has the same source directory as that release. The parser retains locations
 for semantic errors such as two bindings that resolve to the same shortcut.
-No parser is bundled by this decision.
+M2d bundles the [release source and MIT license](../../src/vendor/tomlc17/) for offline builds.
 
 ## Evidence
 

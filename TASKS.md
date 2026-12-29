@@ -218,8 +218,7 @@ Extend v1 with `toggleview OUTPUT_ID MASK` and `previous OUTPUT_ID`. Same decima
 A2c 85994bc landed as c52ece5, B2c 274b747 as ca70541 and C2c 4645acf as 6b5a4fb.
 L2c dispatch and lock coverage landed in f03eceb. D2c 4818e76 was condensed
 in 36b42aa with corrections to the release pin and reload failure handling.
-All four assignments are complete. D14 selects the parser. Configuration
-loading and atomic batches remain open in M2.
+All four assignments are complete. D14 selects the parser. M2d follows with configuration loading.
 
 ## M2d — Runtime gap settings
 
@@ -230,12 +229,18 @@ Startup without a usable file keeps defaults. Explicit reload failures
 preserve active settings. No host configuration or display in tests.
 Use strict C warnings and UBSan for C tests. Keep all test artifacts private.
 
-- **A2d (Active)** Only src/config/read.c and tests/config/test_read.c. Implement config_read for explicit paths or absolute XDG_CONFIG_HOME then absolute HOME/.config fallback plus /dwl/config.toml. Open nonblocking, regular files only, bound reads even on growth, handle EINTR, reject embedded NUL, close on every path. CONFIG_MISSING only on ENOENT. Test lookup, errors, byte limits, FIFO without writer, directories, NUL, repeated reads and cleanup. No TOML parsing.
-- **B2d (Active)** Only src/config/parse.c and tests/config/test_parse.c. Implement config_parse using ../vendor/tomlc17/tomlc17.h, enable UTF-8 checking, validate entire schema, reject unknowns, invalid types, ranges and duplicate keys. Provide line, field and corrective hints on semantic errors, preserve syntax messages and extract available line. Reject ambiguous NUL keys. Test defaults, boundaries, malformed input, rollback and repeated calls under sanitizers. Compile vendor separately with -std=c17 -Wall -Wextra.
-- **C2d (Active)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Add offline dwlctl config check [PATH] via config_load with zeroed defaults (validation only), no socket or display needed. Print success on stdout or path:line: message on stderr, nonzero on missing, invalid or wrong arity. Add help and one-shot dwlctl reload (v1 reload, no path). Update standalone test compilation to include src/config/{read,parse,load}.c and src/vendor/tomlc17/tomlc17.c when integrated. Add private CLI tests for check, XDG lookup, diagnostics and fake reload success/error. Use a temporary stub for missing config_load locally, lead runs integrated suite.
-- **D2d (Active)** Only tests/config/reload.py. Private headless Pixman integration test accepting ./dwl ./dwlctl paths. Follow tests/ipc/check.py. Use a private XDG_CONFIG_HOME, one Foot tile, smart=false and outer=17 at startup. Verify settled geometry, changed reload, unchanged reload, invalid and missing files preserving geometry, and successful recovery to compiled defaults. Check subscription after change and startup command runs once if feasible. Bounded waits, owned cleanup. Reply JSON is ok with changed bool or ok false with error config for load failures. Syntax check and demonstrate failure against base in a private export using ~/.local/opt/dwl-m2c/run make -j4 and the same wrapper for tests. Lead runs positive integration.
-- **L2d (lead)** Own shared interfaces, third-party source, config_load, build, IPC parser, guarded reload and startup, transaction integration, review and documentation. No file watching or batches in this slice.
+- **A2d (integrated)** Only src/config/read.c and tests/config/test_read.c. Implement config_read for explicit paths or absolute XDG_CONFIG_HOME then absolute HOME/.config fallback plus /dwl/config.toml. Open nonblocking, regular files only, bound reads even on growth, handle EINTR, reject embedded NUL, close on every path. CONFIG_MISSING only on ENOENT. Test lookup, errors, byte limits, FIFO without writer, directories, NUL, repeated reads and cleanup. No TOML parsing.
+- **B2d (integrated)** Only src/config/parse.c and tests/config/test_parse.c. Implement config_parse using ../vendor/tomlc17/tomlc17.h, enable UTF-8 checking, validate entire schema, reject unknowns, invalid types, ranges and duplicate keys. Provide line, field and corrective hints on semantic errors, preserve syntax messages and extract available line. Reject ambiguous NUL keys. Test defaults, boundaries, malformed input, rollback and repeated calls under sanitizers. Compile vendor separately with -std=c17 -Wall -Wextra.
+- **C2d (integrated)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Add offline dwlctl config check [PATH] via config_load with zeroed defaults (validation only), no socket or display needed. Print success on stdout or path:line: message on stderr, nonzero on missing, invalid or wrong arity. Add help and one-shot dwlctl reload (v1 reload, no path). Update standalone test compilation to include src/config/{read,parse,load}.c and src/vendor/tomlc17/tomlc17.c when integrated. Add private CLI tests for check, XDG lookup, diagnostics and fake reload success/error. Use a temporary stub for missing config_load locally, lead runs integrated suite.
+- **D2d (integrated)** Only tests/config/reload.py. Private headless Pixman integration test accepting ./dwl ./dwlctl paths. Follow tests/ipc/check.py. Use a private XDG_CONFIG_HOME, one Foot tile, smart=false and outer=17 at startup. Verify settled geometry, changed reload, unchanged reload, invalid and missing files preserving geometry, and successful recovery to compiled defaults. Check subscription after change and startup command runs once if feasible. Bounded waits, owned cleanup. Reply JSON is ok with changed bool or ok false with error config for load failures. Syntax check and demonstrate failure against base in a private export using ~/.local/opt/dwl-m2c/run make -j4 and the same wrapper for tests. Lead runs positive integration.
+- **L2d (integrated)** Own shared interfaces, third-party source, config_load, build, IPC parser, guarded reload and startup, transaction integration, review and documentation. No file watching or batches in this slice.
 
 All four Gemini Neon High worktrees start at local develop
 `cdee9b8af7255f098935502f4a473ba28f3b12f0`. Antigravity runs task/A2d
 and task/B2d. Antigravity 2 runs task/C2d and task/D2d.
+
+A2d 883f572 landed with private deterministic reader tests in d19445d.
+B2d 56b650f landed as 5637f52 and D2d 63a87b4 as 75a3547. C2d cf009e0
+landed with L2d in b95c8c8 after shared setup cdee9b8 and 309c165.
+All four assignments are complete. Remaining M2 work includes file
+watching, binding diagnostics, rules, device profiles and atomic batches.
