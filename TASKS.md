@@ -244,3 +244,25 @@ B2d 56b650f landed as 5637f52 and D2d 63a87b4 as 75a3547. C2d cf009e0
 landed with L2d in b95c8c8 after shared setup cdee9b8 and 309c165.
 All four assignments are complete. Remaining M2 work includes file
 watching, binding diagnostics, rules, device profiles and atomic batches.
+
+## M2e — Opt-in file watching and active settings
+
+Start dwl with `-w` to watch the runtime file. Default remains manual.
+Sample file metadata every 250 ms when unlocked and input ownership permits.
+A change must be stable for two samples before loading. Missing or invalid
+files preserve active settings. Resume from the latest file after a block.
+Linux `dwlctl config show` sends exactly `v1 config show` and returns
+`{"ok":true,"watching":true,"gaps":{"inner":6,"outer":8,"smart":true}}`
+with current values, including compiled defaults and ignoring profile toggles.
+This read-only query works under an exclusive overlay, and returns locked
+during session lock. Existing config check remains offline.
+
+- **A2e (Active)** Only src/config/watch.c and tests/config/test_watch.c. Implement watch.h with stat, comparing device, inode, size, mtime and ctime including nanoseconds. Compare individual fields. Missing, inaccessible or nonregular resets stability, retry on reappearance. No timers, reads or callbacks. Compact deterministic private tests for initial baseline, missing parent, creation, same-size atomic replacement with preserved mtime, burst, deletion, recreation, symlink, FIFO, independent watches. Strict C11 and UBSan, -Isrc/config. Keep production under 90 lines and tests near 120.
+- **B2e (Active)** Only tests/focus/check.py. Extend existing private focus test with -w and private valid config. Under exclusive layer edit gaps and wait beyond two polls, verify config show still old. Edit again under lock, verify show denied, unlock under layer and verify old settings, release layer and wait bounded for latest values. Preserve all existing checks. Keep diff focused, no new tools. Syntax check and verify baseline behavior using private export. Lead runs positive test.
+- **C2e (Active)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Add config show to help and route exactly those two arguments over normal one-shot transport. Preserve offline check and wrong arity handling. Private fake server tests for exact wire, success, locked and usage errors. Run standalone suite. Keep changes concise.
+- **D2e (Active)** Only tests/config/reload.py. Reuse existing private harness to run an additional -w scenario. Test automatic geometry update on in-place edit and repeated atomic replacements, invalid/missing rollback, recreation and recovery, effective config show and no startup replay. Check manual mode stays manual after 0.8 s on a valid edit before explicit reload. Bounded waits, cleanup and focused changes, aim under 110 new lines. Syntax check and verify baseline behavior using private export. Lead runs positive test.
+- **L2e (lead)** Own timer, config path and reload integration, IPC parser and query, build, review, docs and full verification.
+
+Use private exports and `~/.local/opt/dwl-m2c/run make -j4` then the same
+wrapper for headless tests. No host configuration or display. Prior tasks
+are complete. Each returning worker takes only its new assignment.
