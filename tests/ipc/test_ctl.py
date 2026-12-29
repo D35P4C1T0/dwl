@@ -16,7 +16,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DWLCTL_SRC = os.path.join(REPO_ROOT, "src", "ipc", "dwlctl.c")
 CONFIG_SRCS = [
     os.path.join(REPO_ROOT, "src", "config", f"{name}.c")
-    for name in ("read", "parse", "load")
+    for name in ("read", "parse", "load", "chord", "bindings")
 ]
 TOMLC17_SRC = os.path.join(REPO_ROOT, "src", "vendor", "tomlc17", "tomlc17.c")
 IPC_REPLY_MAX = 65536
@@ -701,6 +701,79 @@ def main():
         r = run_ctl(binary, ["config", "check"], xdg_config_home=None, home=None)
         check(r.returncode != 0 and r.stdout == "" and r.stderr.strip() != "",
               f"unset XDG and HOME failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        # 11i. Offline `[bindings]` validation, normalized conflicts, limits, and mixed `[gaps]`.
+        keys65 = [f'"Alt+{c}" = "previous"' for c in "abcdefghijklmnopqrstuvwxyz0123456789"] + [
+            f'"Super+{c}" = "togglegaps"' for c in "abcdefghijklmnopqrstuvwxyz012"
+        ]
+        bind_valid = (
+            ("bind_empty.toml", "[bindings]\n"),
+            ("bind_mixed.toml", (
+                "[gaps]\ninner = 6\nouter = 12\nsmart = false\n\n"
+                "[bindings]\n"
+                '"Alt+j" = "previous"\n'
+                '"super+ctrl+g" = "togglegaps"\n'
+                '"SHIFT+alt+Left" = "swap-left"\n'
+                '"Alt+RETURN" = "focus-down"\n'
+                '"Super+SPACE" = "focus-up"\n'
+                '"Alt+1" = "focus-right"\n'
+                '"Ctrl+Super+Tab" = "swap-right"\n'
+            )),
+            ("bind_max64.toml", "[bindings]\n" + "\n".join(keys65[:64]) + "\n"),
+        )
+        for fname, content in bind_valid:
+            cfg_path = os.path.join(cfg_root, fname)
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            check(r.returncode == 0 and r.stdout == f"{cfg_path}: ok\n" and r.stderr == "",
+                  f"valid bindings {fname} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        conflict_cfg = os.path.join(cfg_root, "bind_conflict.toml")
+        with open(conflict_cfg, "w", encoding="utf-8") as fh:
+            fh.write('[bindings]\n"Alt+Shift+j" = "previous"\n'
+                     '"Super+g" = "togglegaps"\n"shift+ALT+J" = "focus-left"\n')
+        r = run_ctl(binary, ["config", "check", conflict_cfg])
+        m = re.match(rf"^{re.escape(conflict_cfg)}:(2|4): (.+)$", r.stderr.strip())
+        other_line = "2" if (m and m.group(1) == "4") else "4"
+        check(r.returncode != 0 and r.stdout == "" and m is not None
+              and re.search(rf"\b{other_line}\b", m.group(2)) is not None
+              and re.search(r"(alt\+shift\+j|shift\+alt\+j)", m.group(2), re.I) is not None
+              and re.search(r"\b(remove|delete|drop|rebind|rename|change|choose|use|keep|distinct|unique|different|once|replace)\b",
+                            m.group(2), re.I) is not None,
+              f"binding conflict diagnostic failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        bind_invalid = (
+            ("bind_spawn.toml", '[bindings]\n"Alt+j" = "spawn"\n', 2),
+            ("bind_case_act.toml", '[bindings]\n"Alt+j" = "Previous"\n', 2),
+            ("bind_nomod.toml", '[bindings]\n"Ctrl+Shift+j" = "previous"\n', 2),
+            ("bind_dupmod.toml", '[bindings]\n"Alt+alt+j" = "previous"\n', 2),
+            ("bind_badmod.toml", '[bindings]\n"Meta+j" = "previous"\n', 2),
+            ("bind_space.toml", '[bindings]\n"Alt + j" = "previous"\n', 2),
+            ("bind_nontab.toml", 'bindings = "Alt+j"\n', 1),
+            ("bind_valtype.toml", '[bindings]\n"Alt+j" = 123\n', 2),
+            ("bind_nulkey.toml", '[bindings]\n"Alt+\\u0000j" = "previous"\n', 2),
+            ("bind_nulval.toml", '[bindings]\n"Alt+j" = "previous\\u0000"\n', 2),
+            ("bind_mix_badb.toml", '[gaps]\ninner = 6\n[bindings]\n"Alt+j" = "bogus"\n', 4),
+            ("bind_mix_badg.toml", '[gaps]\ninner = 999\n[bindings]\n"Alt+j" = "previous"\n', 2),
+        )
+        for fname, content, expected_line in bind_invalid:
+            cfg_path = os.path.join(cfg_root, fname)
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            prefix = f"{cfg_path}:{expected_line}: "
+            check(r.returncode != 0 and r.stdout == ""
+                  and r.stderr.startswith(prefix) and len(r.stderr.strip()) > len(prefix),
+                  f"invalid bindings {fname} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        over64_cfg = os.path.join(cfg_root, "bind_over64.toml")
+        with open(over64_cfg, "w", encoding="utf-8") as fh:
+            fh.write("[bindings]\n" + "\n".join(keys65) + "\n")
+        r = run_ctl(binary, ["config", "check", over64_cfg])
+        check(r.returncode != 0 and r.stdout == ""
+              and re.match(rf"^{re.escape(over64_cfg)}(:[1-9][0-9]*)?: .+", r.stderr) is not None,
+              f"over-64 bindings failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
     print(f"dwlctl tests: {checks} checks, 0 failures")
     return 0
