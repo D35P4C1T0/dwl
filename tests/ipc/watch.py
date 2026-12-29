@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless integration test for M2b live state subscription and view selection."""
+"""Headless integration test for live state subscription and view history actions."""
 import json
 import os
 from pathlib import Path
@@ -151,14 +151,25 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
     output_id = output["id"]
     assert isinstance(output_id, str) and output_id.isdigit() and not output_id.startswith("0"), output
     assert output["enabled"] and output["selected"], output
+    bad_output = str(int(output_id) + 1)
 
-    initial_tags = ctl("tags")
-    assert not initial_tags["pending"], initial_tags
-    assert len(initial_tags["tags"]) == 1, initial_tags
-    tag_info = initial_tags["tags"][0]
-    assert tag_info["output"] == output_id, tag_info
+    def assert_tags(current, previous):
+        data = ctl("tags")
+        assert not data["pending"], data
+        assert len(data["tags"]) == 1, data
+        entry = data["tags"][0]
+        assert (
+            entry["output"] == output_id
+            and entry["current"] == current
+            and entry["previous"] == previous
+        ), entry
+        return entry
+
+    tag_info = assert_tags(1, 1)
     tag_count = tag_info["count"]
-    assert 2 <= tag_count <= 31 and tag_info["current"] == 1, tag_info
+    assert 2 <= tag_count <= 31, tag_info
+    unknown_bit = str(1 << tag_count)
+    mixed_unknown = str((1 << tag_count) | 1)
 
     with open_peer(sock_path) as sub:
         sub.send(b"v1 subscribe")
@@ -167,40 +178,76 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
 
         # One-shot queries stay responsive while a subscriber is connected.
         assert ctl("outputs")["outputs"][0]["id"] == output_id
-        assert ctl("tags")["tags"][0]["current"] == 1
+        assert_tags(1, 1)
 
         # Idle subscription must survive past the 1.5s one-shot peer deadline.
         assert_idle(sub, 1.8)
         assert ctl("capabilities")["version"] == 1
-        assert ctl("tags")["tags"][0]["current"] == 1
+        assert_tags(1, 1)
 
         # Select tag 2 on the active output, wait for invalidation, then requery settled tags.
         changed = ctl("view", output_id, "2")
         assert changed == {"ok": True, "changed": True}, changed
         event = recv_json(sub, timeout=4.0)
         assert event == STATE_EVENT, event
-
-        after = ctl("tags")
-        assert not after["pending"], after
-        settled = after["tags"][0]
-        assert settled["output"] == output_id and settled["current"] == 2 and settled["previous"] == 1, settled
+        assert_tags(2, 1)
 
         # Re-selecting the active tag mask is a no-op with changed=false.
         noop = ctl("view", output_id, "2")
         assert noop == {"ok": True, "changed": False}, noop
 
         # Out-of-range masks, malformed masks, and unknown output IDs are rejected without mutating state.
-        ctl("view", output_id, str(1 << tag_count), expect_ok=False)
+        ctl("view", output_id, unknown_bit, expect_ok=False, expect_error="invalid_target")
         ctl("view", output_id, "0", expect_ok=False, expect_error="invalid_request")
         ctl("view", output_id, "02", expect_ok=False, expect_error="invalid_request")
-        ctl("view", str(int(output_id) + 1), "1", expect_ok=False)
-
-        unchanged = ctl("tags")
-        assert not unchanged["pending"], unchanged
-        still = unchanged["tags"][0]
-        assert still["current"] == 2 and still["previous"] == 1, still
+        ctl("view", bad_output, "1", expect_ok=False, expect_error="invalid_target")
+        assert_tags(2, 1)
 
         # No-ops and rejected actions must not notify subscribers.
+        assert_idle(sub, 0.1)
+
+        # Toggle tag 1 into a combined view (2 ^ 1 = 3), preserving previous history (1).
+        toggled = ctl("toggleview", output_id, "1")
+        assert toggled == {"ok": True, "changed": True}, toggled
+        event = recv_json(sub, timeout=4.0)
+        assert event == STATE_EVENT, event
+        assert_tags(3, 1)
+
+        # Reject empty XOR, unknown bits, wrong output, and malformed requests with history intact.
+        ctl("toggleview", output_id, "3", expect_ok=False, expect_error="invalid_target")
+        ctl("toggleview", output_id, unknown_bit, expect_ok=False, expect_error="invalid_target")
+        ctl("toggleview", output_id, mixed_unknown, expect_ok=False, expect_error="invalid_target")
+        ctl("toggleview", output_id, "0", expect_ok=False, expect_error="invalid_request")
+        ctl("toggleview", output_id, "01", expect_ok=False, expect_error="invalid_request")
+        ctl("toggleview", bad_output, "1", expect_ok=False, expect_error="invalid_target")
+        ctl("previous", bad_output, expect_ok=False, expect_error="invalid_target")
+        ctl("previous", output_id, "1", expect_ok=False, expect_error="invalid_request")
+        assert_tags(3, 1)
+        assert_idle(sub, 0.1)
+
+        # Calling previous twice swaps to the prior mask and restores the combined view.
+        prev1 = ctl("previous", output_id)
+        assert prev1 == {"ok": True, "changed": True}, prev1
+        event = recv_json(sub, timeout=4.0)
+        assert event == STATE_EVENT, event
+        assert_tags(1, 3)
+
+        prev2 = ctl("previous", output_id)
+        assert prev2 == {"ok": True, "changed": True}, prev2
+        event = recv_json(sub, timeout=4.0)
+        assert event == STATE_EVENT, event
+        assert_tags(3, 1)
+
+        # Toggling tag 2 off returns to mask 1 with history at 1, making previous a no-op.
+        untoggled = ctl("toggleview", output_id, "2")
+        assert untoggled == {"ok": True, "changed": True}, untoggled
+        event = recv_json(sub, timeout=4.0)
+        assert event == STATE_EVENT, event
+        assert_tags(1, 1)
+
+        prev_noop = ctl("previous", output_id)
+        assert prev_noop == {"ok": True, "changed": False}, prev_noop
+        assert_tags(1, 1)
         assert_idle(sub, 0.1)
 
         # Sending any client data after subscribe must close the subscription stream.
@@ -208,15 +255,16 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         assert_closed(sub, timeout=2.0)
 
     # One-shot queries and actions stay responsive after subscriber disconnect.
-    assert ctl("tags")["tags"][0]["current"] == 2
-    assert ctl("view", output_id, "1") == {"ok": True, "changed": True}
+    assert_tags(1, 1)
+    assert ctl("view", output_id, "2") == {"ok": True, "changed": True}
     wait_for(
         lambda: (
-            (t := ctl("tags")) and not t["pending"] and t["tags"][0]["current"] == 1
+            (t := ctl("tags")) and not t["pending"] and t["tags"][0]["current"] == 2
         ),
         server,
-        "settled return to tag 1",
+        "settled view to tag 2",
     )
+    assert_tags(2, 1)
 
 
 def main():
@@ -271,7 +319,7 @@ def main():
 
         assert server.returncode == 0, f"dwl exited with {server.returncode}"
         assert not sock_path.exists(), f"stale control socket left at {sock_path}"
-        print("PASS IPC watch subscription, idle survival, view selection, rejections and stream close")
+        print("PASS IPC watch subscription, idle survival, view/toggle/previous, rejections and stream close")
 
 
 if __name__ == "__main__":
