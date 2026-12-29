@@ -107,3 +107,20 @@ schedules layout work. A change replaces all three gap settings together,
 preserves each profile's gap toggle, arranges enabled outputs and follows
 the usual settled notification path. This operation never calls startup
 or applies hardware changes.
+
+## M2e watch lifecycle
+
+With `-w`, the compositor resolves the configuration path and snapshots
+metadata before the startup read. One Wayland timer samples the path every
+250 ms, following symlinks. Device, inode, size and nanosecond modification
+and status change timestamps identify a version. A missing or nonregular
+target clears the sample. Two matching samples of a new version trigger a
+load, with another stat before applying it to catch a concurrent save.
+No file descriptor remains open between samples.
+
+The timer skips file access while control actions are blocked. Explicit
+reload bypasses the settling delay but shares validation, policy and
+transaction handling. A failed timer setup or rearm leaves manual reload
+available. Cleanup removes the timer before display destruction.
+The read-only `v1 config show` request reports the live timer and global
+gap values without reading the file. Lock denial precedes the query.

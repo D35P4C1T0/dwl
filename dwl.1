@@ -10,6 +10,7 @@
 .Op Fl l
 .Op Fl v
 .Op Fl d
+.Op Fl w
 .Op Fl s Ar startup command
 .Sh DESCRIPTION
 .Nm
@@ -71,6 +72,14 @@ to validate the file and
 to apply it.
 Omitted settings revert to compiled defaults.
 Failed reloads preserve the current settings.
+Use
+.Fl w
+to watch the file for changes and reload automatically after two stable
+samples 250 milliseconds apart.
+By default, reloads are manual.
+Run
+.Cm dwlctl config show
+to read the active global settings and watch status.
 .Pp
 The default key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact

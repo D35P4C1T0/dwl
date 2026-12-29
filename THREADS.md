@@ -2,7 +2,15 @@
 
 ## Coordination
 
-Wave 0 and the initial Wave 1 cards are integrated. Check TASKS.md before sending assignments. The owner has authorized the lead to coordinate the three existing threads directly. Keep each isolated directory, check cleanliness, then create a fresh task branch at the assigned local commit. Preserve previous branches. Read the resulting commits and review them in the primary checkout. The prompts below are historical.
+Check TASKS.md for the latest integrated wave. When the owner requests
+another round, prefer reusing settled worker threads and their isolated
+worktrees. Verify the provider, model, branch and clean checkout first.
+The lead creates a fresh task branch at the assigned local develop commit
+in each reused directory. Preserve previous branches. Send one current
+task ID and base SHA per worker. Review and test each handoff in the
+primary checkout, then settle finished threads for later reuse.
+
+The launch prompts below are historical.
 
 ## Wave 1 archive
 
@@ -40,7 +48,7 @@ Use one prompt per thread. Opening a thread is the assignment. Tell the lead whi
 
 > Take task <ID> only from TASKS.md at local develop commit <SHA>. Follow AGENTS.md and the card's write scope, verify dependencies, implement and test the deliverables, commit locally, and return the THREADS.md handoff. Report any interface needs without editing shared files.
 
-Replace the placeholders before sending. Start a fresh worktree at the new base for a new card. A continuing conversation still needs the latest integrated files.
+Replace the placeholders before sending. Use a clean dedicated worktree on a fresh task branch at the assigned base. A continuing conversation still needs the latest integrated files.
 
 ## Worker handoff
 

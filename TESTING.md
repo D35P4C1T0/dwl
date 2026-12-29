@@ -239,3 +239,22 @@ CLI suite, 31-tag two-output scenario and both swallowing modes passed
 separately. A temporary DESTDIR install passed tests/config/reload.py
 before uninstall. On the old compositor the same test detected the
 missing 17-pixel startup inset.
+
+## M2e file watching
+
+Run `make check-unit check-ipc check-focus` with shipped defaults. The
+metadata tests include missing directories, edit bursts, symlink changes,
+FIFOs and same-size replacement with preserved mtime. The headless tests
+exercise manual and watched sessions, settled geometry, rollback, recovery,
+startup command counts, lock denial and deferred changes under an exclusive
+layer. The offline checker still runs without a display or control socket.
+
+A temporary DESTDIR installation at ae77917 passed both reload scenarios.
+A separate two-output run started without a configuration directory,
+followed a newly created symlink and its edited target, ignored a FIFO,
+recovered a regular file and accepted an immediate manual reload while
+watching. Temporary uninstall succeeded.
+
+All four clean matrix lanes passed at ae77917, including 373 IPC parser
+checks and 140 CLI checks. The sanitizer build retained the compiler
+warning at util.h:25 already recorded for M2d.

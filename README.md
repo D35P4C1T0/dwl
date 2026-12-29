@@ -257,8 +257,16 @@ for the current profile.
 Run `dwlctl config check` to validate the file offline. You can also check
 another file with `dwlctl config check PATH`. In a running session,
 `dwlctl reload` reads the compositor's own file and updates all enabled
-outputs. It never runs the startup command again. Edits require an explicit
-reload. A failed reload leaves the last settings in place.
+outputs. It never runs the startup command again. Run `dwlctl config show`
+to see the active gap settings and whether automatic reload is enabled.
+The query reports global values even when Alt+G disables a profile's gaps.
+
+By default, edits require an explicit reload. Start dwl with `-w` to watch
+for edits, including saves that replace the file. The watcher checks every
+250 ms and waits for two matching samples. It pauses during session lock,
+exclusive keyboard input, grabs and interactive resizing. Invalid or missing
+files leave the last settings in place. Correcting or recreating the file
+resumes automatic updates.
 
 Only the three keys above are supported. Each load starts from the compiled
 defaults, so an empty file restores them. The file must be a regular UTF-8
