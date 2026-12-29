@@ -220,3 +220,18 @@ L2c dispatch and lock coverage landed in f03eceb. D2c 4818e76 was condensed
 in 36b42aa with corrections to the release pin and reload failure handling.
 All four assignments are complete. D14 selects the parser. Configuration
 loading and atomic batches remain open in M2.
+
+## M2d — Runtime gap settings
+
+Use src/config/runtime.h and D14. The initial schema accepts only optional
+`[gaps]` keys `inner` and `outer` (integers 0–256) and `smart` (boolean).
+Missing keys use compiled defaults on every load. Empty files are valid.
+Startup without a usable file keeps defaults. Explicit reload failures
+preserve active settings. No host configuration or display in tests.
+Use strict C warnings and UBSan for C tests. Keep all test artifacts private.
+
+- **A2d (Ready)** Only src/config/read.c and tests/config/test_read.c. Implement config_read for explicit paths or absolute XDG_CONFIG_HOME then absolute HOME/.config fallback plus /dwl/config.toml. Open nonblocking, regular files only, bound reads even on growth, handle EINTR, reject embedded NUL, close on every path. CONFIG_MISSING only on ENOENT. Test lookup, errors, byte limits, FIFO without writer, directories, NUL, repeated reads and cleanup. No TOML parsing.
+- **B2d (Ready)** Only src/config/parse.c and tests/config/test_parse.c. Implement config_parse using ../vendor/tomlc17/tomlc17.h, enable UTF-8 checking, validate entire schema, reject unknowns, invalid types, ranges and duplicate keys. Provide line, field and corrective hints on semantic errors, preserve syntax messages and extract available line. Reject ambiguous NUL keys. Test defaults, boundaries, malformed input, rollback and repeated calls under sanitizers. Compile vendor separately with -std=c17 -Wall -Wextra.
+- **C2d (Ready)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Add offline dwlctl config check [PATH] via config_load with zeroed defaults (validation only), no socket or display needed. Print success on stdout or path:line: message on stderr, nonzero on missing, invalid or wrong arity. Add help and one-shot dwlctl reload (v1 reload, no path). Update standalone test compilation to include src/config/{read,parse,load}.c and src/vendor/tomlc17/tomlc17.c when integrated. Add private CLI tests for check, XDG lookup, diagnostics and fake reload success/error. Use a temporary stub for missing config_load locally, lead runs integrated suite.
+- **D2d (Ready)** Only tests/config/reload.py. Private headless Pixman integration test accepting ./dwl ./dwlctl paths. Follow tests/ipc/check.py. Use a private XDG_CONFIG_HOME, one Foot tile, smart=false and outer=17 at startup. Verify settled geometry, changed reload, unchanged reload, invalid and missing files preserving geometry, and successful recovery to compiled defaults. Check subscription after change and startup command runs once if feasible. Bounded waits, owned cleanup. Reply JSON is ok with changed bool or ok false with error config for load failures. Syntax check and demonstrate failure against base in a private export using ~/.local/opt/dwl-m2c/run make -j4 and the same wrapper for tests. Lead runs positive integration.
+- **L2d (lead)** Own shared interfaces, third-party source, config_load, build, IPC parser, guarded reload and startup, transaction integration, review and documentation. No file watching or batches in this slice.
