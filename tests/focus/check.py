@@ -46,6 +46,17 @@ def denied(request, reason):
           f"unexpected IPC access for {request}")
 
 
+def write_gaps(gaps):
+    tmp = cfg_path.with_suffix(".tmp")
+    tmp.write_text(f"[gaps]\ninner = {gaps['inner']}\nouter = {gaps['outer']}\n"
+                   f"smart = {'true' if gaps['smart'] else 'false'}\n")
+    os.replace(tmp, cfg_path)
+
+
+def expected_config(gaps):
+    return {"ok": True, "watching": True, "gaps": gaps}
+
+
 def press(*keys):
     sp.run([root / "key", *keys], env=env, check=True, timeout=5)
 
@@ -89,9 +100,14 @@ def field(name, index=2):
 
 def exercise():
     for _ in range(150):
-        if (root / "wayland-0").is_socket():
+        check(server.poll() is None, f"compositor exited early ({server.returncode})")
+        if (root / "wayland-0").is_socket() and (root / "dwl-wayland-0.sock").is_socket():
             break
         time.sleep(.02)
+    check((root / "wayland-0").is_socket() and (root / "dwl-wayland-0.sock").is_socket(),
+          "compositor sockets did not appear")
+    check(query(b"config show") == expected_config(old_gaps),
+          "unexpected initial watched config")
     press("alt+1")  # Advertise keyboard capability before binding wl_keyboard.
     ordinary = start("dialog", TEST_NONMODAL="1")
     press("alt+j")
@@ -115,6 +131,10 @@ def exercise():
     denied(f"toggleview {output} 2".encode(), "blocked")
     denied(f"previous {output}".encode(), "blocked")
     denied(b"reload", "blocked")
+    write_gaps(mid_gaps)
+    time.sleep(0.8)
+    check(query(b"config show") == expected_config(old_gaps),
+          "watched config reloaded under exclusive overlay")
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as stream:
         stream.settimeout(3)
         stream.connect(str(root / "dwl-wayland-0.sock"))
@@ -131,6 +151,8 @@ def exercise():
     denied(f"toggleview {output} 2".encode(), "locked")
     denied(f"previous {output}".encode(), "locked")
     denied(b"reload", "locked")
+    write_gaps(new_gaps)
+    denied(b"config show", "locked")
     denied(b"clients", "locked")
     denied(b"swap 1 right", "locked")
     press("alt+2", "alt+j", "alt+s", "alt+a", "1")
@@ -140,9 +162,22 @@ def exercise():
     finish(lock)
     press("1")
     check(report(layer) == (1, 1, 6), "unlock did not restore exclusive keyboard")
+    time.sleep(0.7)
+    check(query(b"config show") == expected_config(old_gaps),
+          "watched config reloaded while overlay remained active after unlock")
     finish(layer)
     press("1")
     check(report(dialog) == (1, 1, 2), "overlay dismissal did not restore dialog")
+    deadline = time.monotonic() + 3.0
+    latest = None
+    while time.monotonic() < deadline:
+        check(server.poll() is None, f"compositor exited early ({server.returncode})")
+        latest = query(b"config show")
+        if latest == expected_config(new_gaps):
+            break
+        time.sleep(0.05)
+    check(latest == expected_config(new_gaps),
+          f"watched config did not apply latest values after overlay release: {latest}")
     check(not (root / "launched").exists(), "unexpected terminal launch")
     # A missing lock client must not implicitly unlock the desktop.
     crashed = start("lock")
@@ -152,6 +187,7 @@ def exercise():
     check(report(dialog) == (0, 2, 2), "dialog received keys after locker exit")
     check(field("tags", 3) == "1", "locker exit re-enabled shortcuts")
     denied(b"clients", "locked")
+    denied(b"config show", "locked")
     replacement = start("lock")
     press("1")
     check(report(replacement) == (1, 0, 1), "replacement locker missed input")
@@ -168,17 +204,25 @@ with tempfile.TemporaryDirectory(prefix="dwl-focus-", dir="/tmp") as work:
     root = Path(work)
     build()
     status = root / "status"
+    old_gaps = {"inner": 10, "outer": 14, "smart": False}
+    mid_gaps = {"inner": 12, "outer": 18, "smart": True}
+    new_gaps = {"inner": 16, "outer": 22, "smart": False}
+    cfg_home = root / "config"
+    cfg_path = cfg_home / "dwl" / "config.toml"
+    cfg_path.parent.mkdir(parents=True)
+    write_gaps(old_gaps)
     stub = root / "foot"
     stub.write_text('#!/bin/sh\ntouch "$HOME/launched"\n')
     stub.chmod(0o700)
     env = dict(PATH=work + ":" + os.environ["PATH"], HOME=work, XDG_RUNTIME_DIR=work,
+               XDG_CONFIG_HOME=str(cfg_home),
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS="1")
     for key in ("ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS", "LD_LIBRARY_PATH"):
         if key in os.environ:
             env[key] = os.environ[key]
     children = []
     with status.open("w") as stream:
-        server = sp.Popen([sys.argv[1]], env=env, stdout=stream)
+        server = sp.Popen([sys.argv[1], "-w"], env=env, stdout=stream)
     env["WAYLAND_DISPLAY"] = "wayland-0"
     try:
         exercise()
