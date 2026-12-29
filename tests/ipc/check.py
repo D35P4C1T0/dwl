@@ -123,6 +123,64 @@ def exercise():
     config.write_text("")
     assert ctl("reload")["changed"]
     wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
+
+    def tags_state():
+        entry = ctl("tags")["tags"][0]
+        return entry["current"], entry["previous"]
+
+    compiled_j = [k for k in ctl("bindings")["bindings"]
+                  if k["mode"] == "normal" and k["key"] == "j"]
+    assert len(compiled_j) == 1 and compiled_j[0]["action"] == "focusstack", compiled_j
+    alt_mod = compiled_j[0]["modifiers"]
+
+    def alt_j_action():
+        rows = [k for k in ctl("bindings")["bindings"]
+                if k["mode"] == "normal" and k["key"] == "j" and k["modifiers"] == alt_mod]
+        assert len(rows) == 1, rows
+        return rows[0]["action"]
+
+    config.write_text('[gaps]\nouter = 19\ninner = 11\n\n[bindings]\n"Alt+j" = "previous"\n')
+    assert ctl("reload")["changed"]
+    wait_for(lambda: settled(2) and spacing() == (19, 11))
+    assert alt_j_action() == "previous"
+    assert ctl("config", "show")["gaps"] == {"inner": 11, "outer": 19, "smart": True}
+
+    assert ctl("view", output["id"], "2")["changed"]
+    wait_for(lambda: not ctl("tags")["pending"] and tags_state() == (2, 1))
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and tags_state() == (1, 2))
+    assert ctl("clients")["clients"][0]["focused"]
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: not ctl("tags")["pending"] and tags_state() == (2, 1))
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and tags_state() == (1, 2))
+
+    config.write_text(
+        '[gaps]\nouter = 5\ninner = 3\n\n[bindings]\n'
+        '"Alt+Shift+j" = "togglegaps"\n"shift+alt+J" = "previous"\n'
+    )
+    conflict = ctl("reload", error="config")
+    assert conflict["path"] == str(config) and conflict["line"] in (6, 7), conflict
+    assert ("6" if conflict["line"] == 7 else "7") in conflict["message"], conflict
+    assert spacing() == (19, 11) and alt_j_action() == "previous"
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: not ctl("tags")["pending"] and tags_state() == (2, 1))
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and tags_state() == (1, 2))
+
+    config.write_text("[gaps]\nouter = 19\ninner = 11\n")
+    assert ctl("reload")["changed"]
+    assert alt_j_action() == "focusstack" and spacing() == (19, 11)
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][1]["focused"])
+    assert tags_state() == (1, 2)
+    sp.run([root / "key", "alt+j"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["focused"])
+    assert tags_state() == (1, 2)
+
+    config.write_text("")
+    assert ctl("reload")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
     ctl("focus", output["id"], "right", error="invalid_target")
     ctl("swap", other["id"], "right", error="invalid_target")
     assert ctl("clients")["clients"] == initial
