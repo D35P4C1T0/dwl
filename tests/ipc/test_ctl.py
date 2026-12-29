@@ -140,11 +140,13 @@ def main():
 
         binary = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else compile_dwlctl(tmp)
 
-        # 1. --help and -h work without env vars and list view & subscribe.
+        # 1. --help and -h work without env vars and list view, toggleview, previous & subscribe.
         for flag in ("--help", "-h"):
             r = run_ctl(binary, [flag])
             check(r.returncode == 0 and "Usage: dwlctl" in r.stdout
-                  and "view" in r.stdout and "subscribe" in r.stdout
+                  and "view|toggleview <output-id> <mask>" in r.stdout
+                  and "previous <output-id>" in r.stdout
+                  and "subscribe" in r.stdout
                   and r.stderr == "",
                   f"{flag} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
@@ -155,6 +157,14 @@ def main():
         for bad in ("", "a b", "a\tb", "a\nb", "a\x01b", "caf\u00e9"):
             r = run_ctl(binary, [bad], runtime_dir, display)
             check(r.returncode != 0 and r.stdout == "", f"bad token {bad!r} must fail")
+
+        for bad_argv in (
+            ["toggleview", "1", "2 3"],
+            ["toggleview", "1", ""],
+            ["previous", "1\n"],
+        ):
+            r = run_ctl(binary, bad_argv, runtime_dir, display)
+            check(r.returncode != 0 and r.stdout == "", f"bad argv {bad_argv!r} must fail")
 
         r = run_ctl(binary, ["a" * 254], runtime_dir, display)
         check(r.returncode != 0 and "exceeds" in r.stderr, "257-byte request must fail")
@@ -188,11 +198,25 @@ def main():
             b"v1 focus 7 up": b'{"ok":true,"focused":7}',
             b"v1 view 1 2": b'{"ok":true,"changed":true}',
             b"v1 view 1 9999": b'{"ok":false,"error":"invalid_mask"}',
+            b"v1 toggleview 1 4": b'{"ok":true,"changed":true}',
+            b"v1 toggleview 1 0": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 toggleview 1 1": b'{"ok":false,"error":"invalid_mask"}',
+            b"v1 toggleview 1 9999": b'{"ok":false,"error":"invalid_mask"}',
+            b"v1 toggleview 99 4": b'{"ok":false,"error":"unknown_output"}',
+            b"v1 toggleview 1": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 previous 1": b'{"ok":true,"changed":true}',
+            b"v1 previous 2": b'{"ok":true,"changed":false}',
+            b"v1 previous 99": b'{"ok":false,"error":"unknown_output"}',
+            b"v1 previous": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 previous 1 2": b'{"ok":false,"error":"invalid_request"}',
             b"v1 subscribe extra": b'{"ok":false,"error":"invalid_request"}',
             b"v1 badcmd": b'{"ok":false,"error":"unknown"}',
             b"v1 malformed": b'{"status":"bad"}',
             b"v1 nulreply": b'{"ok":true,"x":"\x00"}',
         }
+        hold_one_shot = [False]
+        release_hold = threading.Event()
+        hold_done = threading.Event()
 
         def handle_std(conn, data):
             if data == b"v1 exactmax":
@@ -214,6 +238,9 @@ def main():
                 conn.send(b'{"ok":true,"len":256}')
             else:
                 conn.send(replies[data])
+                if hold_one_shot[0]:
+                    release_hold.wait(timeout=3.0)
+                    hold_done.set()
 
         srv = FakeServer(sock_path, handle_std)
         try:
@@ -226,6 +253,9 @@ def main():
                 (["swap", "42", "left"], b"v1 swap 42 left"),
                 (["focus", "7", "up"], b"v1 focus 7 up"),
                 (["view", "1", "2"], b"v1 view 1 2"),
+                (["toggleview", "1", "4"], b"v1 toggleview 1 4"),
+                (["previous", "1"], b"v1 previous 1"),
+                (["previous", "2"], b"v1 previous 2"),
             ):
                 r = run_ctl(binary, argv, runtime_dir, display)
                 expected_out = replies[wire].decode("utf-8") + "\n"
@@ -234,16 +264,51 @@ def main():
                 check(srv.received[-1] == wire,
                       f"wire mismatch: got {srv.received[-1]!r} want {wire!r}")
 
+            # 4b. toggleview and previous are strictly one-shot (exit before peer closes).
+            hold_one_shot[0] = True
+            try:
+                for argv, wire in (
+                    (["toggleview", "1", "4"], b"v1 toggleview 1 4"),
+                    (["previous", "1"], b"v1 previous 1"),
+                ):
+                    release_hold.clear()
+                    hold_done.clear()
+                    t0 = time.monotonic()
+                    try:
+                        r = run_ctl(binary, argv, runtime_dir, display, timeout=2.0)
+                    finally:
+                        release_hold.set()
+                        hold_done.wait(timeout=2.0)
+                    elapsed = time.monotonic() - t0
+                    expected_out = replies[wire].decode("utf-8") + "\n"
+                    check(r.returncode == 0 and r.stdout == expected_out
+                          and r.stderr == "" and elapsed < 1.0,
+                          f"one-shot {argv} failed: rc={r.returncode} elapsed={elapsed:.2f}s "
+                          f"out={r.stdout!r} err={r.stderr!r}")
+                    check(srv.received[-1] == wire,
+                          f"one-shot wire mismatch for {argv}: got {srv.received[-1]!r}")
+            finally:
+                hold_one_shot[0] = False
+                release_hold.set()
+
             # 5. Exact IPC_REQUEST_MAX (256 bytes: "v1 " + 253 bytes) succeeds.
             r = run_ctl(binary, ["a" * 253], runtime_dir, display)
             check(r.returncode == 0 and r.stdout == '{"ok":true,"len":256}\n' and r.stderr == "",
                   f"256-byte exact request failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
             # 6. {"ok":false,...} prints JSON + newline to stdout and exits nonzero
-            #    (including rejected view and non-exact subscribe).
+            #    (including rejected view, toggleview, previous and non-exact subscribe).
             for argv, wire in (
                 (["badcmd"], b"v1 badcmd"),
                 (["view", "1", "9999"], b"v1 view 1 9999"),
+                (["toggleview", "1", "0"], b"v1 toggleview 1 0"),
+                (["toggleview", "1", "1"], b"v1 toggleview 1 1"),
+                (["toggleview", "1", "9999"], b"v1 toggleview 1 9999"),
+                (["toggleview", "99", "4"], b"v1 toggleview 99 4"),
+                (["toggleview", "1"], b"v1 toggleview 1"),
+                (["previous", "99"], b"v1 previous 99"),
+                (["previous"], b"v1 previous"),
+                (["previous", "1", "2"], b"v1 previous 1 2"),
                 (["subscribe", "extra"], b"v1 subscribe extra"),
             ):
                 r = run_ctl(binary, argv, runtime_dir, display)

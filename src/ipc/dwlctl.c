@@ -1,5 +1,5 @@
 /*
- * Standalone control-socket CLI for dwl (C2a/C2b).
+ * Standalone control-socket CLI for dwl (C2a/C2b/C2c).
  * See LICENSE file for copyright and license details.
  *
  * Joins argv with IPC_VERSION, validates token characters, connects to
@@ -49,7 +49,8 @@ usage(FILE *fp)
 	fprintf(fp,
 		"Usage: dwlctl clients|outputs|tags|bindings|capabilities|subscribe\n"
 		"       dwlctl focus|swap <id> <left|right|up|down>\n"
-		"       dwlctl view <output-id> <mask>\n"
+		"       dwlctl view|toggleview <output-id> <mask>\n"
+		"       dwlctl previous <output-id>\n"
 		"       dwlctl --help\n");
 }
 
