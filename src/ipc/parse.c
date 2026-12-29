@@ -130,8 +130,9 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 		req.op = IPC_CAPABILITIES;
 	} else if (tok_eq(tok, tok_len, "subscribe")) {
 		req.op = IPC_SUBSCRIBE;
-	} else if (tok_eq(tok, tok_len, "view")) {
-		req.op = IPC_VIEW;
+	} else if (tok_eq(tok, tok_len, "view")
+			|| tok_eq(tok, tok_len, "toggleview")) {
+		req.op = tok[0] == 'v' ? IPC_VIEW : IPC_TOGGLEVIEW;
 		if (!more)
 			return 0;
 		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
@@ -139,6 +140,15 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 			return 0;
 		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
 				|| more || !parse_positive_u32(tok, tok_len, &req.mask))
+			return 0;
+		*out = req;
+		return 1;
+	} else if (tok_eq(tok, tok_len, "previous")) {
+		req.op = IPC_PREVIOUS;
+		if (!more)
+			return 0;
+		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+				|| more || !parse_positive_u64(tok, tok_len, &req.id))
 			return 0;
 		*out = req;
 		return 1;

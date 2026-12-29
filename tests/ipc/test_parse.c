@@ -85,6 +85,12 @@ test_valid_cases(void)
 		{ "v1 view 1 1", IPC_VIEW, 1, DWL_DIR_LEFT, 1 },
 		{ "v1 view 42 511", IPC_VIEW, 42, DWL_DIR_LEFT, 511 },
 		{ "v1 view 18446744073709551615 4294967295", IPC_VIEW, UINT64_MAX, DWL_DIR_LEFT, UINT32_MAX },
+		{ "v1 toggleview 1 1", IPC_TOGGLEVIEW, 1, DWL_DIR_LEFT, 1 },
+		{ "v1 toggleview 42 511", IPC_TOGGLEVIEW, 42, DWL_DIR_LEFT, 511 },
+		{ "v1 toggleview 18446744073709551615 4294967295", IPC_TOGGLEVIEW, UINT64_MAX, DWL_DIR_LEFT, UINT32_MAX },
+		{ "v1 previous 1", IPC_PREVIOUS, 1, DWL_DIR_LEFT, 0 },
+		{ "v1 previous 42", IPC_PREVIOUS, 42, DWL_DIR_LEFT, 0 },
+		{ "v1 previous 18446744073709551615", IPC_PREVIOUS, UINT64_MAX, DWL_DIR_LEFT, 0 },
 	};
 	size_t i;
 
@@ -126,6 +132,22 @@ test_valid_cases(void)
 		CHECK(rc == 1 && out.op == IPC_SUBSCRIBE && out.id == 0
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0,
 				"non-terminated subscribe slice parsed strictly by len");
+	}
+	{
+		const char raw[] = "v1 toggleview 7 255EXTRA";
+		struct ipc_request out = {0};
+		int rc = ipc_parse(raw, 19, &out);
+		CHECK(rc == 1 && out.op == IPC_TOGGLEVIEW && out.id == 7
+				&& out.direction == DWL_DIR_LEFT && out.mask == 255,
+				"non-terminated toggleview slice parsed strictly by len");
+	}
+	{
+		const char raw[] = "v1 previous 7EXTRA";
+		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu };
+		int rc = ipc_parse(raw, 13, &out);
+		CHECK(rc == 1 && out.op == IPC_PREVIOUS && out.id == 7
+				&& out.direction == DWL_DIR_LEFT && out.mask == 0,
+				"non-terminated previous slice parsed strictly by len with zero mask");
 	}
 }
 
@@ -213,6 +235,65 @@ test_invalid_strings(void)
 		{ "view_mask_u32_overflow_hi", "v1 view 1 4294967300" },
 		{ "view_mask_u64_max", "v1 view 1 18446744073709551615" },
 		{ "view_mask_u64_overflow", "v1 view 1 18446744073709551616" },
+		/* toggleview errors */
+		{ "toggleview_upper", "v1 Toggleview 1 2" },
+		{ "toggleview_allcaps", "v1 TOGGLEVIEW 1 2" },
+		{ "toggleview_prefix", "v1 toggleviewx 1 2" },
+		{ "toggleview_short", "v1 toggle 1 2" },
+		{ "toggleview_no_args", "v1 toggleview" },
+		{ "toggleview_space_only", "v1 toggleview " },
+		{ "toggleview_missing_mask", "v1 toggleview 1" },
+		{ "toggleview_missing_mask_space", "v1 toggleview 1 " },
+		{ "toggleview_extra_arg", "v1 toggleview 1 2 3" },
+		{ "toggleview_trailing_space", "v1 toggleview 1 2 " },
+		{ "toggleview_trailing_nl", "v1 toggleview 1 2\n" },
+		{ "toggleview_tab_sep", "v1 toggleview\t1 2" },
+		{ "toggleview_double_space_op", "v1  toggleview 1 2" },
+		{ "toggleview_double_space_id", "v1 toggleview  1 2" },
+		{ "toggleview_double_space_mask", "v1 toggleview 1  2" },
+		{ "toggleview_id_zero", "v1 toggleview 0 1" },
+		{ "toggleview_id_leading_zero", "v1 toggleview 01 1" },
+		{ "toggleview_id_plus", "v1 toggleview +1 1" },
+		{ "toggleview_id_minus", "v1 toggleview -1 1" },
+		{ "toggleview_id_hex", "v1 toggleview 0x1 1" },
+		{ "toggleview_id_alpha", "v1 toggleview 1a 1" },
+		{ "toggleview_id_overflow", "v1 toggleview 18446744073709551616 1" },
+		{ "toggleview_mask_zero", "v1 toggleview 1 0" },
+		{ "toggleview_mask_double_zero", "v1 toggleview 1 00" },
+		{ "toggleview_mask_leading_zero", "v1 toggleview 1 01" },
+		{ "toggleview_mask_leading_zero_42", "v1 toggleview 1 042" },
+		{ "toggleview_mask_plus", "v1 toggleview 1 +2" },
+		{ "toggleview_mask_minus", "v1 toggleview 1 -1" },
+		{ "toggleview_mask_hex", "v1 toggleview 1 0x2" },
+		{ "toggleview_mask_alpha", "v1 toggleview 1 2a" },
+		{ "toggleview_mask_u32_overflow", "v1 toggleview 1 4294967296" },
+		{ "toggleview_mask_u32_overflow_hi", "v1 toggleview 1 4294967300" },
+		{ "toggleview_mask_u64_max", "v1 toggleview 1 18446744073709551615" },
+		{ "toggleview_mask_u64_overflow", "v1 toggleview 1 18446744073709551616" },
+		/* previous errors */
+		{ "prev_upper", "v1 Previous 1" },
+		{ "prev_allcaps", "v1 PREVIOUS 1" },
+		{ "prev_prefix", "v1 previousx 1" },
+		{ "prev_short", "v1 prev 1" },
+		{ "prev_no_args", "v1 previous" },
+		{ "prev_space_only", "v1 previous " },
+		{ "prev_extra_mask", "v1 previous 1 2" },
+		{ "prev_extra_zero", "v1 previous 1 0" },
+		{ "prev_trailing_space", "v1 previous 1 " },
+		{ "prev_trailing_nl", "v1 previous 1\n" },
+		{ "prev_trailing_cr", "v1 previous 1\r" },
+		{ "prev_tab_sep", "v1 previous\t1" },
+		{ "prev_double_space_op", "v1  previous 1" },
+		{ "prev_double_space_id", "v1 previous  1" },
+		{ "prev_id_zero", "v1 previous 0" },
+		{ "prev_id_double_zero", "v1 previous 00" },
+		{ "prev_id_leading_zero", "v1 previous 01" },
+		{ "prev_id_plus", "v1 previous +1" },
+		{ "prev_id_minus", "v1 previous -1" },
+		{ "prev_id_hex", "v1 previous 0x1" },
+		{ "prev_id_alpha", "v1 previous 1a" },
+		{ "prev_id_overflow_plus1", "v1 previous 18446744073709551616" },
+		{ "prev_id_overflow_21digits", "v1 previous 184467440737095516150" },
 	};
 	size_t i;
 
@@ -233,6 +314,15 @@ test_embedded_nul_and_bounds(void)
 	const char nul_view_id[] = "v1 view 1\0 2";
 	const char nul_view_mask[] = "v1 view 1 2\0";
 	const char nul_view_in_mask[] = "v1 view 1 \0002";
+	const char nul_toggle_op[] = "v1 toggleview\0 1 2";
+	const char nul_toggle_id[] = "v1 toggleview 1\0 2";
+	const char nul_toggle_in_id[] = "v1 toggleview 1\0002 3";
+	const char nul_toggle_in_mask[] = "v1 toggleview 1 \0002";
+	const char nul_toggle_mask[] = "v1 toggleview 1 2\0";
+	const char nul_prev_op[] = "v1 previous\0 1";
+	const char nul_prev_before_id[] = "v1 previous \0001";
+	const char nul_prev_in_id[] = "v1 previous 1\0002";
+	const char nul_prev_after_id[] = "v1 previous 1\0";
 	char oversized[IPC_REQUEST_MAX + 2];
 	struct ipc_request out = { IPC_TAGS, 123, DWL_DIR_RIGHT, 9 };
 
@@ -246,8 +336,22 @@ test_embedded_nul_and_bounds(void)
 	check_reject("nul_view_id", nul_view_id, sizeof(nul_view_id) - 1);
 	check_reject("nul_view_mask", nul_view_mask, sizeof(nul_view_mask) - 1);
 	check_reject("nul_view_in_mask", nul_view_in_mask, sizeof(nul_view_in_mask) - 1);
+	check_reject("nul_toggle_op", nul_toggle_op, sizeof(nul_toggle_op) - 1);
+	check_reject("nul_toggle_id", nul_toggle_id, sizeof(nul_toggle_id) - 1);
+	check_reject("nul_toggle_in_id", nul_toggle_in_id, sizeof(nul_toggle_in_id) - 1);
+	check_reject("nul_toggle_in_mask", nul_toggle_in_mask, sizeof(nul_toggle_in_mask) - 1);
+	check_reject("nul_toggle_mask", nul_toggle_mask, sizeof(nul_toggle_mask) - 1);
+	check_reject("nul_prev_op", nul_prev_op, sizeof(nul_prev_op) - 1);
+	check_reject("nul_prev_before_id", nul_prev_before_id, sizeof(nul_prev_before_id) - 1);
+	check_reject("nul_prev_in_id", nul_prev_in_id, sizeof(nul_prev_in_id) - 1);
+	check_reject("nul_prev_after_id", nul_prev_after_id, sizeof(nul_prev_after_id) - 1);
 
-	/* Oversized payload (> IPC_REQUEST_MAX) rejected without mutation */
+	/* Max-length invalid payload and oversized payload (> IPC_REQUEST_MAX) */
+	memset(oversized, '9', sizeof(oversized));
+	memcpy(oversized, "v1 previous ", 12);
+	check_reject("max_len_prev_overflow", oversized, IPC_REQUEST_MAX);
+	check_reject("oversized_prev", oversized, IPC_REQUEST_MAX + 1);
+
 	memset(oversized, 'a', sizeof(oversized));
 	memcpy(oversized, "v1 clients", 10);
 	check_reject("oversized", oversized, IPC_REQUEST_MAX + 1);
