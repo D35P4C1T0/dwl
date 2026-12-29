@@ -110,7 +110,65 @@ def assert_no_event(proc, duration=0.15):
     assert proc.poll() is None, f"subscription exited unexpectedly ({proc.returncode})"
 
 
-def exercise(server, sock_path, config_path, marker_path, ctl_bin, ctl_env, children):
+def assert_config(ctl, watching, inner, outer, smart):
+    data = ctl("config", "show")
+    gaps = data.get("gaps")
+    assert data.get("watching") is watching and isinstance(gaps, dict), data
+    assert (
+        type(gaps.get("inner")) is int
+        and type(gaps.get("outer")) is int
+        and gaps.get("smart") is smart
+        and gaps == {"inner": inner, "outer": outer, "smart": smart}
+    ), data
+
+
+def atomic_write(path, text, preserve_mtime=False):
+    st = path.stat() if preserve_mtime and path.exists() else None
+    tmp = path.parent / f".{path.name}.tmp"
+    tmp.write_text(text, encoding="utf-8")
+    if st is not None:
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.replace(tmp, path)
+
+
+def exercise_watch(ctl, config_path, stream, assert_geometry, wait_settled):
+    # In-place edit triggers automatic reload once stable for two samples.
+    config_path.write_text("[gaps]\ninner = 10\nouter = 23\nsmart = false\n", encoding="utf-8")
+    wait_settled(23, "automatic geometry after in-place edit")
+    assert_config(ctl, True, 10, 23, False)
+
+    # Repeated atomic replacements (including same-size with preserved mtime) reload automatically.
+    atomic_write(config_path, "[gaps]\ninner = 11\nouter = 31\nsmart = false\n")
+    wait_settled(31, "automatic geometry after first atomic replace")
+    assert_config(ctl, True, 11, 31, False)
+
+    atomic_write(
+        config_path,
+        "[gaps]\ninner = 14\nouter = 35\nsmart = false\n",
+        preserve_mtime=True,
+    )
+    expected_active = wait_settled(35, "automatic geometry after second atomic replace")
+    assert_config(ctl, True, 14, 35, False)
+
+    # Invalid file preserves active geometry and settings without notifying.
+    config_path.write_text("[gaps\nouter = 5\n", encoding="utf-8")
+    assert_no_event(stream, 0.8)
+    assert_geometry(expected_active)
+    assert_config(ctl, True, 14, 35, False)
+
+    # Missing file preserves active geometry and settings without notifying.
+    config_path.unlink()
+    assert_no_event(stream, 0.8)
+    assert_geometry(expected_active)
+    assert_config(ctl, True, 14, 35, False)
+
+    # Recreating the file as empty recovers compiled defaults automatically.
+    config_path.write_text("", encoding="utf-8")
+    wait_settled(0, "automatic geometry after recreation and default recovery")
+    assert_config(ctl, True, 6, 8, True)
+
+
+def exercise(server, sock_path, config_path, marker_path, ctl_bin, ctl_env, children, watch=False):
     ctl = lambda *args, **kw: run_ctl(ctl_bin, ctl_env, *args, **kw)
 
     wait_for(sock_path.is_socket, server, "control socket")
@@ -182,19 +240,34 @@ def exercise(server, sock_path, config_path, marker_path, ctl_bin, ctl_env, chil
     children.append(stream)
     stream_event(stream, "ready")
 
-    # Changed reload updates outer gap (and accepts inner gap) and notifies subscribers.
+    def wait_settled(gap, desc):
+        expected = inset_box(out_geom, gap)
+        stream_event(stream, "state")
+        wait_for(
+            lambda: (c := single_client()) is not None and c["geometry"] == expected,
+            server,
+            desc,
+            client=foot,
+        )
+        drain_state_events(stream)
+        return expected
+
+    assert_config(ctl, watch, 6, 17, False)
+    if watch:
+        exercise_watch(ctl, config_path, stream, assert_geometry, wait_settled)
+        return
+
+    # Manual mode must ignore a valid edit for >0.8s until an explicit reload.
     config_path.write_text("[gaps]\ninner = 12\nouter = 29\nsmart = false\n", encoding="utf-8")
+    assert_no_event(stream, 0.8)
+    assert_geometry(expected_start)
+    assert_config(ctl, False, 6, 17, False)
+
+    # Changed reload updates outer gap (and accepts inner gap) and notifies subscribers.
     res = ctl("reload")
     assert res.get("changed") is True, res
-    stream_event(stream, "state")
-    expected_reloaded = inset_box(out_geom, 29)
-    wait_for(
-        lambda: (c := single_client()) is not None and c["geometry"] == expected_reloaded,
-        server,
-        "settled geometry after changed reload",
-        client=foot,
-    )
-    drain_state_events(stream)
+    expected_reloaded = wait_settled(29, "settled geometry after changed reload")
+    assert_config(ctl, False, 12, 29, False)
 
     # Unchanged reload reports changed=false without altering geometry or notifying.
     res = ctl("reload")
@@ -211,37 +284,28 @@ def exercise(server, sock_path, config_path, marker_path, ctl_bin, ctl_env, chil
         config_path.write_text(invalid_toml, encoding="utf-8")
         ctl("reload", error="config")
         assert_geometry(expected_reloaded)
+        assert_config(ctl, False, 12, 29, False)
         assert_no_event(stream)
 
     # Missing config file on explicit reload fails and preserves active geometry.
     config_path.unlink()
     ctl("reload", error="config")
     assert_geometry(expected_reloaded)
+    assert_config(ctl, False, 12, 29, False)
     assert_no_event(stream)
 
     # Empty valid file recovers compiled defaults (smart=true removes outer gap for one tile).
     config_path.write_text("", encoding="utf-8")
     res = ctl("reload")
     assert res.get("changed") is True, res
-    stream_event(stream, "state")
-    expected_default = inset_box(out_geom, 0)
-    wait_for(
-        lambda: (c := single_client()) is not None and c["geometry"] == expected_default,
-        server,
-        "settled geometry after default recovery",
-        client=foot,
-    )
-    drain_state_events(stream)
+    expected_default = wait_settled(0, "settled geometry after default recovery")
+    assert_config(ctl, False, 6, 8, True)
 
     # Repeating reload on the empty file is unchanged.
     res = ctl("reload")
     assert res.get("changed") is False, res
     assert_geometry(expected_default)
     assert_no_event(stream)
-
-    # Reloads must never rerun the startup command.
-    runs = marker_path.read_text(encoding="utf-8").splitlines()
-    assert runs == ["1"], f"startup command ran {len(runs)} times: {runs!r}"
 
 
 def terminate_proc(proc):
@@ -260,9 +324,7 @@ def terminate_proc(proc):
                 pass
 
 
-def main():
-    dwl_bin, ctl_bin = parse_args()
-
+def run_session(dwl_bin, ctl_bin, watch=False):
     with tempfile.TemporaryDirectory(prefix="dwl-config-", dir="/tmp") as work:
         os.chmod(work, 0o700)
         root = Path(work)
@@ -291,9 +353,10 @@ def main():
         ctl_env = dict(server_env, WAYLAND_DISPLAY="wayland-0")
 
         children = []
+        cmd = [dwl_bin, "-w", "-s", startup_cmd] if watch else [dwl_bin, "-s", startup_cmd]
         with open(stderr_path, "wb") as stderr_file:
             server = sp.Popen(
-                [dwl_bin, "-s", startup_cmd],
+                cmd,
                 env=server_env,
                 stdin=sp.DEVNULL,
                 stdout=sp.DEVNULL,
@@ -309,7 +372,10 @@ def main():
                     ctl_bin,
                     ctl_env,
                     children,
+                    watch=watch,
                 )
+                runs = marker_path.read_text(encoding="utf-8").splitlines()
+                assert runs == ["1"], f"startup command ran {len(runs)} times: {runs!r}"
             except BaseException:
                 failed = True
                 raise
@@ -324,10 +390,16 @@ def main():
 
         assert server.returncode == 0, f"dwl exited with {server.returncode}"
         assert not sock_path.exists(), f"stale control socket left at {sock_path}"
-        print(
-            "PASS config startup, changed/unchanged reload, "
-            "invalid/missing rollback, default recovery and subscription"
-        )
+
+
+def main():
+    dwl_bin, ctl_bin = parse_args()
+    run_session(dwl_bin, ctl_bin, watch=False)
+    run_session(dwl_bin, ctl_bin, watch=True)
+    print(
+        "PASS config manual reload, watch auto-reload, atomic replace, "
+        "rollback, recovery, config show and subscription"
+    )
 
 
 if __name__ == "__main__":
