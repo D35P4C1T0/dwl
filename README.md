@@ -211,7 +211,11 @@ comparing geometry, which reflects the last applied transaction.
 To switch tags, find the selected output ID in `dwlctl outputs`. For
 output `"1"`, `dwlctl view 1 2` selects tag 2 and `dwlctl view 1 3`
 shows tags 1 and 2 together. The second number is a decimal bitmask.
-The compositor rejects zero, out-of-range bits and inactive output IDs.
+From tag 2, `dwlctl toggleview 1 1` adds tag 1 without replacing the
+previous view. Repeat it to remove tag 1. `dwlctl previous 1` swaps
+the current and previous views. All three commands require the selected
+output. Masks must be nonzero, contain only configured tags and leave
+at least one tag visible.
 
 Run `dwlctl subscribe` to watch for changes. It prints a JSON line with
 event `ready`, then one with event `state` when you should refresh your

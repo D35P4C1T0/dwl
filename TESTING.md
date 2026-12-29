@@ -206,3 +206,18 @@ on the selected output. The other stayed on mask 1.
 All four clean lanes passed again at 7d85783 with watch.py in the matrix.
 A clean native build with shipped defaults passed the IPC and stream tests
 before installation. The installed binaries passed watch.py again.
+
+## M2c view history
+
+At f03eceb all four matrix lanes passed with pinned wlroots 9c05a3a in an
+isolated Debian sid environment. The native and strict sanitizer runs
+included 355 parser checks, 88 CLI checks, live subscriptions, exclusive
+input and lock denial. The extended watch test failed as expected on
+the old compositor at the first toggleview request.
+
+Run `make check-unit check-ipc check-focus` with shipped defaults.
+The watch test checks combined views, previous twice, empty toggles,
+mixed unknown bits and unchanged history after errors. A temporary
+DESTDIR install passed the watch test and a separate two-output check.
+The selected output followed masks 1, 2, 3, 1, 3 while the other stayed
+on 1 and rejected both new actions. Temporary uninstall succeeded.

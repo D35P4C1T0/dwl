@@ -77,6 +77,11 @@ changeview function as keybindings. Reject zero and unknown mask bits
 before tag normalization so that a malformed request cannot select the
 previous view. Recheck the target and input ownership at dispatch.
 
+M2c uses the same output and input guards for `v1 toggleview OUTPUT_ID MASK`
+and `v1 previous OUTPUT_ID`. Toggle validates every bit before XOR and
+preserves the previous view. Only the explicit previous request can pass
+a zero mask to changeview over IPC. Equal view records return unchanged.
+
 For `v1 subscribe` the ready packet replaces the one-shot reply. The
 server removes the request timer and retains the fd watcher for hangups
 and unexpected input. On status, metadata, output or transaction changes,

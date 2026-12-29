@@ -11,7 +11,7 @@ Lead-maintained. Cite the decision ID when proposing changes. Append a supersedi
 | D05 | Accepted | Keep production changes out of Wave 0 worker prototypes. The lead promotes reviewed code separately. | After the smoke harness and interface review |
 | D06 | Proposed | Use typed actions and stable session IDs as the common interface for bindings, IPC, history and projects. | L1 defines lifetime, validation and event ordering |
 | D07 | Superseded by D10 | Evaluate optional SceneFX against the exact wlroots ABI. A plain wlroots path must remain usable. | B0 provides compatibility and fallback evidence |
-| D08 | Open | Evaluate TOML parser options. D12 covers the first IPC transport. Preserve compiled defaults, atomic reload and bounded local requests. | C1 and C2 provide dependency, error and security analysis |
+| D08 | Resolved by D14 | Evaluate TOML parser options. D12 covers the first IPC transport. Preserve compiled defaults, atomic reload and bounded local requests. | C1 and C2 provide dependency, error and security analysis |
 
 ## Wave 0 dispositions
 
@@ -22,6 +22,8 @@ Lead-maintained. Cite the decision ID when proposing changes. Append a supersedi
 - **D12 — Linux control socket.** Use one request and reply per Unix SOCK_SEQPACKET connection to retain packet boundaries without streaming buffers. Both endpoints check SO_PEERCRED against the effective UID. The server requires a private runtime directory and sets mode 0600. Limit to 16 accepted peers, 1.5 seconds to send a request, 256 bytes in and 65536 bytes out. Drop blocked sends and reject oversized replies as a whole. A failed socket setup leaves the compositor running. This trusts other same-user processes. No client-supplied shell commands. D13 extends this for subscriptions.
 
 - **D13 — State invalidations.** Allow eight subscriptions within the existing 16 peers. Leave capacity for fresh queries. The compositor sends only a ready marker and coalesced state notifications over the same packet transport. No application queue, history or replay. Disconnect blocked writers and close subscriptions on lock. A consumer queries on ready and state and restarts after disconnection. Read-only notifications cannot execute additional requests.
+
+- **D14 — TOML parser selection.** Use tomlc17 R261116 (`bfc5b9cd953daa07d095dc7e893954b2115ee8e0`) for M2 configuration. Its length-delimited API and retained field locations support bounded input and binding diagnostics. Enable UTF-8 checking and keep the MIT notice with any distributed copy. [D2c](docs/design/toml.md) records alternatives, probes and reload constraints. Adding the dependency and implementing the loader remain separate work.
 
 ## Decision request template
 
