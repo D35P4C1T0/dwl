@@ -181,6 +181,91 @@ def exercise():
     config.write_text("")
     assert ctl("reload")["changed"]
     wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
+
+    def tag_row():
+        return ctl("tags")["tags"][0]
+
+    out_id = output["id"]
+    assert tag_row()["gaps_enabled"] is True
+
+    # Gaps: wrong target, effective off/toggle, explicit no-ops and geometry restoration.
+    ctl("gaps", origin["id"], "off", error="invalid_target")
+    assert not ctl("gaps", out_id, "on")["changed"]
+    assert ctl("gaps", out_id, "off")["changed"]
+    wait_for(lambda: settled(2) and spacing() == (0, 0) and tag_row()["gaps_enabled"] is False)
+    assert not ctl("gaps", out_id, "off")["changed"]
+    assert ctl("gaps", out_id, "toggle")["changed"]
+    wait_for(lambda: settled(2) and spacing() == (8, 6) and tag_row()["gaps_enabled"] is True)
+    assert not ctl("gaps", out_id, "on")["changed"]
+
+    # Layout: wrong target, explicit/previous/floating transitions, no-ops and keyboard parity.
+    ctl("layout", origin["id"], "monocle", error="invalid_target")
+    assert not ctl("layout", out_id, "tile")["changed"]
+    assert ctl("layout", out_id, "monocle")["changed"]
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "[M]")
+    assert not ctl("layout", out_id, "monocle")["changed"]
+    ctl("resize", origin["id"], "right", error="blocked")
+    assert ctl("layout", out_id, "centered")["changed"]
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "|M|")
+    assert ctl("layout", out_id, "previous")["changed"]
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "[M]")
+    sp.run([root / "key", "alt+u"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "|M|")
+    assert not ctl("layout", out_id, "centered")["changed"]
+    assert ctl("layout", out_id, "floating")["changed"]
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "><>")
+    ctl("resize", origin["id"], "right", error="blocked")
+    sp.run([root / "key", "alt+t"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "[]=" and spacing() == (8, 6))
+    assert not ctl("layout", out_id, "tile")["changed"]
+
+    # Resize: wrong targets, horizontal/vertical steps, restoration and keyboard parity.
+    ctl("resize", other["id"], "right", error="invalid_target")
+    ctl("resize", out_id, "right", error="invalid_target")
+    w0 = ctl("clients")["clients"][0]["geometry"]["width"]
+    assert ctl("resize", origin["id"], "right")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["geometry"]["width"] > w0)
+    w_ipc = ctl("clients")["clients"][0]["geometry"]["width"]
+    assert ctl("resize", origin["id"], "left")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["geometry"]["width"] == w0)
+    sp.run([root / "key", "alt+r", "right", "return"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["geometry"]["width"] == w_ipc)
+    assert ctl("resize", origin["id"], "left")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["geometry"]["width"] == w0)
+    assert ctl("resize", origin["id"], "up")["changed"]
+    assert ctl("resize", origin["id"], "down")["changed"]
+
+    # Floating: wrong target, on/off/toggle, no-ops, blocked resize and keyboard parity.
+    ctl("floating", other["id"], "on", error="invalid_target")
+    assert not ctl("floating", origin["id"], "off")["changed"]
+    assert ctl("floating", origin["id"], "on")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["floating"])
+    assert not ctl("floating", origin["id"], "on")["changed"]
+    ctl("resize", origin["id"], "right", error="blocked")
+    sp.run([root / "key", "alt+shift+space"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and not ctl("clients")["clients"][0]["floating"])
+    assert not ctl("floating", origin["id"], "off")["changed"]
+    assert ctl("floating", origin["id"], "toggle")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["floating"])
+    assert ctl("floating", origin["id"], "off")["changed"]
+    wait_for(lambda: settled(2) and not ctl("clients")["clients"][0]["floating"])
+
+    # Fullscreen: wrong target, on/off/toggle, no-ops, blocked resize/floating and keyboard parity.
+    ctl("fullscreen", other["id"], "on", error="invalid_target")
+    assert not ctl("fullscreen", origin["id"], "off")["changed"]
+    assert ctl("fullscreen", origin["id"], "on")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["fullscreen"]
+             and ctl("clients")["clients"][0]["geometry"] == output["geometry"])
+    assert not ctl("fullscreen", origin["id"], "on")["changed"]
+    ctl("resize", origin["id"], "right", error="blocked")
+    ctl("floating", origin["id"], "on", error="blocked")
+    assert ctl("fullscreen", origin["id"], "off")["changed"]
+    wait_for(lambda: settled(2) and not ctl("clients")["clients"][0]["fullscreen"])
+    sp.run([root / "key", "alt+e"], env=env, check=True, timeout=4)
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["fullscreen"])
+    assert not ctl("fullscreen", origin["id"], "on")["changed"]
+    assert ctl("fullscreen", origin["id"], "toggle")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
     ctl("focus", output["id"], "right", error="invalid_target")
     ctl("swap", other["id"], "right", error="invalid_target")
     assert ctl("clients")["clients"] == initial
