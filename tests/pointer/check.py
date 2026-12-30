@@ -52,6 +52,24 @@ def exercise():
     def press(*keys):
         sp.run([directory / "key", *keys], env=env, check=True, timeout=5)
 
+    # Reload both colors, change focus, then remove the override. Sample
+    # actual scene pixels so a correct inspect reply alone cannot pass.
+    config = directory / ".config/dwl/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('[[rules]]\napp_id="second"\nfocus_color="#12AB34"\nborder_color="#EF2080"\n')
+    wait_for(lambda: sample()[8] == bytes.fromhex("12ab34"))
+    press("alt+j")
+    wait_for(lambda: sample()[8] == bytes.fromhex("ef2080"))
+    press("alt+j")
+    wait_for(lambda: sample()[8] == bytes.fromhex("12ab34"))
+    press("alt+r")
+    wait_for(lambda: sample()[8] != bytes.fromhex("12ab34"))
+    press("esc")
+    wait_for(lambda: sample()[8] == bytes.fromhex("12ab34"))
+    config.write_text("")
+    wait_for(lambda: sample() == initial)
+    print("PASS focused and inactive rule pixels, resize priority and default restoration")
+
     width = initial.count(initial[300])
     press("alt+r", "right")
     wait_for(lambda: sample().count(initial[300]) == width + 63)
@@ -112,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix="dwl-pointer-", dir="/tmp") as tmp:
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS="1")
     children = []
     with status.open("w") as stream:
-        server = sp.Popen([sys.argv[1]], env=env, stdout=stream)
+        server = sp.Popen([sys.argv[1], "-w"], env=env, stdout=stream)
     env["WAYLAND_DISPLAY"] = socket.name
     try:
         exercise()

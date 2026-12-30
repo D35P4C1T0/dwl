@@ -45,6 +45,13 @@ tags = 3
 [[rules]]
 app_id = "DwlRuleProbe"
 tags = 7
+[[rules]]
+role = "viewer"
+tags = 2
+focus_color = "#00ff00"
+[[rules]]
+xclass = "NextClass"
+border_color = "#112233"
 RULES
 	"${CC:-cc}" -Wall -Wextra -o "$dir/rule-client" "$(dirname "$0")/rule-client.c" -lxcb
 fi
@@ -72,9 +79,32 @@ if [ "$1" = x11 ]; then
 	DISPLAY=$(cat "$dir/display")
 	export DISPLAY
 	[ -n "$DISPLAY" ]
-	# Keep the client alive until the same status record shows both actions.
-	timeout 6 sh -c 'until grep -q " tags 3 1 3 " "$XDG_RUNTIME_DIR/status"; do sleep .05; done' \
-		| timeout 8 "$dir/rule-client"
+	timeout 8 python3 - "$dir/rule-client" "$(dirname "$binary")/dwlctl" <<'PYTHON'
+import json, subprocess, sys, time
+
+def ctl(*args):
+    return json.loads(subprocess.check_output([sys.argv[2], *args], timeout=2))
+
+def wait_for(predicate):
+    for _ in range(100):
+        if result := predicate():
+            return result
+        time.sleep(.02)
+    raise RuntimeError(ctl("clients"))
+
+with subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, bufsize=0) as client:
+    cid = wait_for(lambda: ctl("clients")["clients"])[0]["id"]
+    initial = ctl("inspect", cid)
+    assert initial["placement"]["matches"] == [1], initial
+    client.stdin.write(b"r")
+    wait_for(lambda: ctl("inspect", cid)["style"]["focus_color"] == "#00ff00")
+    client.stdin.write(b"c")
+    wait_for(lambda: ctl("inspect", cid)["style"]["border_color"] == "#112233")
+    updated = ctl("inspect", cid)
+    assert updated["placement"] == initial["placement"], updated
+    assert updated["role"] == "viewer" and updated["xclass"] == "NextClass", updated
+    assert ctl("clients")["clients"][0]["tags"] == 3
+PYTHON
 	awk '$2=="appid" { probe=($3=="DwlRuleProbe") }
 		$2=="floating" { floating=$3 }
 		$2=="tags" && probe && floating==1 && $5==3 { found=1 }

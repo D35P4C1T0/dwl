@@ -154,6 +154,10 @@ typedef struct {
 	Monitor *mon;
 	struct wlr_scene_tree *scene;
 	uint64_t id; /* valid only while mapped and managed */
+	uint64_t placement_generation;
+	struct rule_trace placement_trace;
+	uint8_t placement_fields[CONFIG_RULES_MAX];
+	int forced_float, missing_output;
 	Scratchpad *scratch;
 	uint64_t swallowed_by; /* child mapping ID, never a process ID */
 	uint64_t minimized; /* ordering token, zero while shown */
@@ -198,7 +202,7 @@ typedef struct {
 	struct wl_listener dissociate;
 	struct wl_listener configure;
 	struct wl_listener set_geometry;
-	struct wl_listener set_hints;
+	struct wl_listener set_hints, set_role;
 #endif
 	unsigned int bw;
 	uint32_t tags;
@@ -636,6 +640,7 @@ typedef struct {
 } Shortcut;
 
 static struct config_rules placement_rules;
+static uint64_t rules_generation;
 static Shortcut shortcuts[CONFIG_BINDINGS_MAX];
 static size_t shortcut_count;
 static uint64_t binding_generation;
@@ -871,9 +876,9 @@ swallow(Client *c, Monitor *m)
 
 /* Match actual metadata, never the display fallback for an absent field. */
 static struct rule_context
-rulecontext(Client *c)
+rulecontext(Client *c, Monitor *m)
 {
-	struct rule_context ctx = { .output = selmon ? selmon->wlr_output->name : NULL };
+	struct rule_context ctx = { .output = m ? m->wlr_output->name : NULL };
 
 #ifdef XWAYLAND
 	if (client_is_x11(c)) {
@@ -889,20 +894,68 @@ rulecontext(Client *c)
 	return ctx;
 }
 
+/* Keep only the names of the matched fields across rule reloads. */
+static uint8_t
+matchfields(const struct placement_rule *r)
+{
+	return (!!*r->app_id) | (!!*r->title << 1) | (!!*r->role << 2)
+			| (!!*r->output << 3) | (!!*r->xclass << 4);
+}
+
+static const char *
+stylecolor(unsigned winner, int focused)
+{
+	const struct placement_rule *r;
+
+	if (!winner)
+		return NULL;
+	r = &placement_rules.items[winner - 1];
+	return focused ? r->focus_color : r->border_color;
+}
+
+/* Focus transitions paint before focused_client changes. Metadata updates
+ * may arrive before map or after unmap, when no border nodes exist. */
+static void
+paintborder(Client *c, int focused)
+{
+	struct rule_context ctx;
+	struct rule_trace trace;
+	const char *color;
+	unsigned long rgb;
+
+	if (!c->id || resize_owner == c->id)
+		return;
+	if (c->isurgent) {
+		client_set_border_color(c, urgentcolor);
+		return;
+	}
+	ctx = rulecontext(c, c->mon);
+	trace = rule_trace(&placement_rules, &ctx);
+	color = stylecolor(focused ? trace.focus_color : trace.border_color, focused);
+	if (!color) {
+		client_set_border_color(c, focused ? focuscolor : bordercolor);
+		return;
+	}
+	rgb = strtoul(color + 1, NULL, 16);
+	client_set_border_color(c, (const float[]){
+		((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f,
+		(rgb & 255) / 255.0f, 1.0f });
+}
+
 /* Resolved twice for XDG clients. The initial configure must not commit
  * placement before the client has supplied its final mapping metadata. */
 typedef struct {
 	Monitor *mon;
 	uint32_t tags;
-	int floating;
+	int floating, forced_float, missing_output;
+	struct rule_trace trace;
 } Placement;
 
 static Placement
 placement(Client *c)
 {
-	struct rule_context ctx = rulecontext(c);
+	struct rule_context ctx = rulecontext(c, selmon);
 	const char *appid, *title, *destination = NULL;
-	size_t j;
 	Placement result = { .mon = selmon };
 	int i;
 	const Rule *r;
@@ -924,28 +977,25 @@ placement(Client *c)
 		}
 	}
 
-	/* Match the original output even if an earlier rule redirects placement. */
-	for (j = 0; j < placement_rules.count; j++) {
-		const struct placement_rule *rule = &placement_rules.items[j];
-
-		if (!rule_matches(rule, &ctx))
-			continue;
-		if (rule->move_to[0])
-			destination = rule->move_to;
-		if (rule->tags)
-			result.tags = rule->tags;
-		if (rule->floating >= 0)
-			result.floating = rule->floating;
-	}
+	result.trace = rule_trace(&placement_rules, &ctx);
+	if (result.trace.move_to)
+		destination = placement_rules.items[result.trace.move_to - 1].move_to;
+	if (result.trace.tags)
+		result.tags = placement_rules.items[result.trace.tags - 1].tags;
+	if (result.trace.floating)
+		result.floating = placement_rules.items[result.trace.floating - 1].floating;
 	if (destination) {
+		result.missing_output = 1;
 		wl_list_for_each(m, &mons, link) {
 			if (m->wlr_output->enabled && !strcmp(m->wlr_output->name, destination)) {
 				result.mon = m;
+				result.missing_output = 0;
 				break;
 			}
 		}
 	}
-	result.floating |= client_is_float_type(c);
+	result.forced_float = client_is_float_type(c);
+	result.floating |= result.forced_float;
 	return result;
 }
 
@@ -2156,6 +2206,7 @@ destroynotify(struct wl_listener *listener, void *data)
 		wl_list_remove(&c->dissociate.link);
 		wl_list_remove(&c->set_geometry.link);
 		wl_list_remove(&c->set_hints.link);
+		wl_list_remove(&c->set_role.link);
 	} else
 #endif
 	{
@@ -2303,14 +2354,14 @@ focusclient(Client *c, LayerSurface *l, int lift)
 		c->isurgent = 0;
 
 		if (!seat->drag)
-			client_set_border_color(c, focuscolor);
+			paintborder(c, 1);
 	}
 
 	if (focused_client && focused_client != c && !(c && client_is_unmanaged(c))) {
 		struct wlr_surface *s = client_surface(focused_client);
 		render_dim_set_enabled(&focused_client->dim, !focused_client->isfullscreen);
 		if (c || !l)
-			client_set_border_color(focused_client, bordercolor);
+			paintborder(focused_client, 0);
 		if (s && s->mapped)
 			client_activate_surface(s, 0);
 		focused_client = NULL;
@@ -2470,8 +2521,15 @@ applyconfig(const struct runtime_config *next, struct config_error *error, int s
 		memcpy(shortcuts, prepared, shortcut_count * sizeof(*shortcuts));
 		binding_generation++;
 	}
-	if (rules_changed)
+	if (rules_changed) {
+		Client *c;
+
 		placement_rules = next->rules;
+		rules_generation++;
+		if (!startup)
+			wl_list_for_each(c, &clients, link)
+				paintborder(c, c == focused_client);
+	}
 	gaps = next->gaps;
 	if (!startup) {
 		if (gaps_changed) {
@@ -3040,6 +3098,9 @@ mapnotify(struct wl_listener *listener, void *data)
 
 	/* Insert this client into client lists. A remap begins a new lifetime. */
 	c->id = nextid();
+	c->placement_generation = rules_generation;
+	c->placement_trace = (struct rule_trace){0};
+	c->forced_float = c->missing_output = 0;
 	for (i = 0; i < (int)LENGTH(launchers); i++)
 		if (!strcmp(launchers[i].appid, client_get_appid(c)))
 			launchers[i].retry = 0;
@@ -3075,6 +3136,12 @@ mapnotify(struct wl_listener *listener, void *data)
 	} else {
 		Placement initial = placement(c);
 
+		c->placement_trace = initial.trace;
+		c->forced_float = initial.forced_float;
+		c->missing_output = initial.missing_output;
+		for (i = 0; i < (int)placement_rules.count; i++)
+			if (initial.trace.placement_matches & (UINT32_C(1) << i))
+				c->placement_fields[i] = matchfields(&placement_rules.items[i]);
 		c->isfloating = initial.floating;
 		if (!initial.tags)
 			initial.tags = swallow(c, initial.mon);
@@ -3861,6 +3928,7 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 	if (oldmon == m)
 		return;
 	c->mon = m;
+	paintborder(c, c == focused_client);
 	if (!c->isfullscreen || wlr_box_empty(&c->prev))
 		c->prev = c->geom;
 
@@ -4394,7 +4462,7 @@ endresize(void)
 		return;
 	resize_owner = 0;
 	if (focused_client)
-		client_set_border_color(focused_client, focuscolor);
+		paintborder(focused_client, 1);
 	printstatus();
 }
 
@@ -5095,15 +5163,31 @@ updateappid(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, set_app_id);
 
-	if (c->id)
+	if (c->id) {
+		paintborder(c, c == focused_client);
 		schedulestatus();
+	}
 }
+
+#ifdef XWAYLAND
+static void
+updaterole(struct wl_listener *listener, void *data)
+{
+	Client *c = wl_container_of(listener, c, set_role);
+
+	if (c->id) {
+		paintborder(c, c == focused_client);
+		schedulestatus();
+	}
+}
+#endif
 
 void
 updatetitle(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, set_title);
 
+	paintborder(c, c == focused_client);
 	schedulestatus();
 	if (c == focustop(c->mon))
 		printstatus();
@@ -5325,6 +5409,7 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	LISTEN(&xsurface->events.request_fullscreen, &c->fullscreen, fullscreennotify);
 	LISTEN(&xsurface->events.set_geometry, &c->set_geometry, setgeometryx11);
 	LISTEN(&xsurface->events.set_hints, &c->set_hints, sethints);
+	LISTEN(&xsurface->events.set_role, &c->set_role, updaterole);
 	LISTEN(&xsurface->events.set_class, &c->set_app_id, updateappid);
 	LISTEN(&xsurface->events.set_title, &c->set_title, updatetitle);
 }
@@ -5363,8 +5448,8 @@ sethints(struct wl_listener *listener, void *data)
 	c->isurgent = xcb_icccm_wm_hints_get_urgency(c->surface.xwayland->hints);
 	printstatus();
 
-	if (c->isurgent && surface && surface->mapped)
-		client_set_border_color(c, urgentcolor);
+	if (surface && surface->mapped)
+		paintborder(c, c == focused_client);
 }
 
 void

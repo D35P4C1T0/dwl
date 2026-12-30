@@ -50,6 +50,7 @@ usage(FILE *fp)
 {
 	fprintf(fp,
 		"Usage: dwlctl clients|outputs|tags|bindings|capabilities|subscribe|reload\n"
+		"       dwlctl inspect <client-id>\n"
 		"       dwlctl focus|swap|resize <client-id> <left|right|up|down>\n"
 		"       dwlctl view|toggleview <output-id> <mask>\n"
 		"       dwlctl layout <output-id> <tile|monocle|floating|centered|previous>\n"

@@ -7,6 +7,7 @@ int
 main(void)
 {
 	static const char wmclass[] = "probe\0DwlRuleProbe";
+	static const char changed[] = "probe\0NextClass";
 	static const char role[] = "WM_WINDOW_ROLE";
 	xcb_connection_t *conn = xcb_connect(NULL, NULL);
 	xcb_screen_t *screen;
@@ -29,12 +30,18 @@ main(void)
 			XCB_ATOM_STRING, 8, sizeof(wmclass), wmclass);
 	xcb_change_property(conn, XCB_PROP_MODE_REPLACE, window, atom->atom,
 			XCB_ATOM_STRING, 8, 6, "editor");
-	free(atom);
 	xcb_map_window(conn, window);
 	xcb_flush(conn);
-	/* The harness closes stdin once placement is visible. */
-	while (read(STDIN_FILENO, &byte, 1) > 0)
-		;
+	while (read(STDIN_FILENO, &byte, 1) > 0) {
+		if (byte == 'r')
+			xcb_change_property(conn, XCB_PROP_MODE_REPLACE, window, atom->atom,
+					XCB_ATOM_STRING, 8, 6, "viewer");
+		if (byte == 'c')
+			xcb_change_property(conn, XCB_PROP_MODE_REPLACE, window, XCB_ATOM_WM_CLASS,
+					XCB_ATOM_STRING, 8, sizeof(changed), changed);
+		xcb_flush(conn);
+	}
+	free(atom);
 	xcb_disconnect(conn);
 	return 0;
 }

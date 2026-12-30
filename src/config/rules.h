@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define CONFIG_RULES_MAX 32
+_Static_assert(CONFIG_RULES_MAX <= 32, "rule trace masks are 32 bits");
 #define CONFIG_RULE_TEXT 128
 
 struct placement_rule {

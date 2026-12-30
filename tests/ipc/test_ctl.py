@@ -187,6 +187,7 @@ def main():
                   and "gaps <output-id> <on|off|toggle>" in r.stdout
                   and "floating|fullscreen <client-id> <on|off|toggle>" in r.stdout
                   and "batch <op id value>... (1-8: layout|gaps|floating|fullscreen|resize)" in r.stdout
+                  and "inspect <client-id>" in r.stdout
                   and "previous <output-id>" in r.stdout
                   and "subscribe" in r.stdout
                   and "reload" in r.stdout
@@ -248,6 +249,7 @@ def main():
             b'{"ok":true,"watching":true,"gaps":{"inner":6,"outer":8,"smart":true}}'
         ]
         replies = {
+            b"v1 inspect 42": b'{"ok":true,"id":"42","placement":{},"style":{}}',
             b"v1 clients": b'{"ok":true,"clients":[]}',
             b"v1 outputs": b'{"ok":true,"outputs":[{"id":1}]}',
             b"v1 tags": b'{"ok":true,"tags":[]}',
@@ -330,6 +332,7 @@ def main():
         try:
             for argv, wire in (
                 (["clients"], b"v1 clients"),
+                (["inspect", "42"], b"v1 inspect 42"),
                 (["outputs"], b"v1 outputs"),
                 (["tags"], b"v1 tags"),
                 (["bindings"], b"v1 bindings"),

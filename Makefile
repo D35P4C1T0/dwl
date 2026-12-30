@@ -36,6 +36,7 @@ check-ipc: dwl dwlctl
 	python3 tests/ipc/watch.py ./dwl ./dwlctl
 	python3 tests/config/reload.py ./dwl ./dwlctl
 	python3 tests/config/rules.py ./dwl ./dwlctl
+	python3 tests/config/style.py ./dwl ./dwlctl
 check-unit: tomlc17.o
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -Isrc/config $(DWLDEVCFLAGS) $(CFLAGS) tests/config/test_watch.c src/config/watch.c $(LDFLAGS) -o "$$dir/config-watch"; \

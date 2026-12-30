@@ -107,6 +107,11 @@ def exercise(server, sock_path, config_path, fifo_path, ctl_bin, ctl_env, childr
         assert_inspect(ctl, cid, frozen_m, frozen_w,
                        [1, 2], {"border_color": 2, "focus_color": 1}, "#5566cc", "#3344bb")
 
+        saved = ctl("inspect", cid)
+        assert saved["role"] == "toplevel" and saved["output"] == "HEADLESS-1", saved
+        assert saved["placement"]["matched_fields"] == {"1": ["app_id"]}, saved
+        assert saved["placement"]["generation"] == saved["style"]["generation"], saved
+
         # Live OSC title change activates rule 3 for styling only; placement stays frozen.
         os.write(fifo_fd, b"hot-title\n")
         wait_for(lambda: (c := by_id(cid)) is not None and c["title"] == "hot-title",
@@ -115,6 +120,10 @@ def exercise(server, sock_path, config_path, fifo_path, ctl_bin, ctl_env, childr
         assert live["floating"] is True and live["tags"] == 1, live
         assert_inspect(ctl, cid, frozen_m, frozen_w,
                        [1, 2, 3], {"border_color": 2, "focus_color": 3}, "#5566cc", "#ff00aa")
+
+        hot = ctl("inspect", cid)
+        assert hot["style"]["matched_fields"]["3"] == ["app_id", "title"], hot
+        assert hot["placement"] == saved["placement"], hot
 
         # Removing the title match reverts focus_color to rule 1.
         os.write(fifo_fd, b"plain-title\n")
@@ -129,7 +138,12 @@ def exercise(server, sock_path, config_path, fifo_path, ctl_bin, ctl_env, childr
             encoding="utf-8",
         )
         assert ctl("reload")["changed"] is True
+        updated = ctl("inspect", cid)
+        assert updated["placement"] == saved["placement"], updated
+        assert updated["style"]["generation"] == saved["style"]["generation"] + 1, updated
+        config_path.write_text(config_path.read_text().replace("#00AA55", "#00aa55"))
         assert ctl("reload")["changed"] is False
+        assert ctl("inspect", cid) == updated
         live = by_id(cid)
         assert live["floating"] is True and live["tags"] == 1, live
         assert_inspect(ctl, cid, frozen_m, frozen_w,

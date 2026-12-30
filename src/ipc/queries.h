@@ -122,6 +122,94 @@ controlreload(struct json *j)
 	}
 }
 
+/* Rule indexes refer to the rule generation for their phase. */
+static void
+writewinner(struct json *j, const char *name, unsigned index)
+{
+	json_printf(j, "\"%s\":", name);
+	if (index)
+		json_printf(j, "%u", index);
+	else
+		json_printf(j, "null");
+}
+
+static void
+writematches(struct json *j, uint32_t mask, const uint8_t *saved)
+{
+	static const char *const fields[] = { "app_id", "title", "role", "output", "xclass" };
+	unsigned i, k, bits;
+	int first = 1;
+
+	json_printf(j, "\"matches\":[");
+	for (i = 0; i < CONFIG_RULES_MAX; i++) {
+		if (!(mask & (UINT32_C(1) << i)))
+			continue;
+		json_printf(j, "%s%u", first ? "" : ",", i + 1);
+		first = 0;
+	}
+	json_printf(j, "],\"matched_fields\":{");
+	first = 1;
+	for (i = 0; i < CONFIG_RULES_MAX; i++) {
+		int comma = 0;
+
+		if (!(mask & (UINT32_C(1) << i)))
+			continue;
+		bits = saved ? saved[i] : matchfields(&placement_rules.items[i]);
+		json_printf(j, "%s\"%u\":[", first ? "" : ",", i + 1);
+		first = 0;
+		for (k = 0; k < LENGTH(fields); k++) {
+			if (!(bits & (1u << k)))
+				continue;
+			json_printf(j, "%s\"%s\"", comma ? "," : "", fields[k]);
+			comma = 1;
+		}
+		json_printf(j, "]");
+	}
+	json_printf(j, "}");
+}
+
+static void
+writeinspect(struct json *j, Client *c)
+{
+	struct rule_context ctx = rulecontext(c, c->mon);
+	struct rule_trace style = rule_trace(&placement_rules, &ctx);
+	const struct rule_trace *p = &c->placement_trace;
+
+	json_printf(j, "{\"ok\":true,\"id\":\"%"PRIu64"\",\"output\":", c->id);
+	json_string(j, ctx.output);
+	json_printf(j, ",\"role\":");
+	json_string(j, ctx.role);
+	json_printf(j, ",\"xclass\":");
+	json_string(j, ctx.xclass);
+	json_printf(j, ",\"placement\":{\"generation\":%"PRIu64",", c->placement_generation);
+	writematches(j, p->placement_matches, c->placement_fields);
+	json_printf(j, ",\"winners\":{");
+	writewinner(j, "floating", p->floating);
+	json_printf(j, ",");
+	writewinner(j, "tags", p->tags);
+	json_printf(j, ",");
+	writewinner(j, "move_to", p->move_to);
+	json_printf(j, "},\"forced_float\":%s,\"missing_output\":%s},",
+			c->forced_float ? "true" : "false", c->missing_output ? "true" : "false");
+	json_printf(j, "\"style\":{\"generation\":%"PRIu64",", rules_generation);
+	writematches(j, style.style_matches, NULL);
+	json_printf(j, ",\"winners\":{");
+	writewinner(j, "border_color", style.border_color);
+	json_printf(j, ",");
+	writewinner(j, "focus_color", style.focus_color);
+	json_printf(j, "},\"border_color\":");
+	if (style.border_color)
+		json_string(j, stylecolor(style.border_color, 0));
+	else
+		json_printf(j, "null");
+	json_printf(j, ",\"focus_color\":");
+	if (style.focus_color)
+		json_string(j, stylecolor(style.focus_color, 1));
+	else
+		json_printf(j, "null");
+	json_printf(j, "}}");
+}
+
 static int
 controlrequest(const struct ipc_request *request, struct json *j)
 {
@@ -136,13 +224,23 @@ controlrequest(const struct ipc_request *request, struct json *j)
 
 	if (request->op == IPC_CAPABILITIES) {
 		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
-				"\"tags\",\"bindings\",\"capabilities\",\"config show\"],"
+				"\"tags\",\"bindings\",\"capabilities\",\"config show\",\"inspect\"],"
 				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\",\"reload\","
 				"\"layout\",\"gaps\",\"floating\",\"fullscreen\",\"resize\",\"batch\"],\"events\":[\"state\"]}");
 		return 0;
 	}
 	if (locked) {
 		json_printf(j, "{\"ok\":false,\"error\":\"locked\"}");
+		return 0;
+	}
+	if (request->op == IPC_INSPECT) {
+		wl_list_for_each(c, &clients, link) {
+			if (c->id == request->id) {
+				writeinspect(j, c);
+				return 0;
+			}
+		}
+		json_printf(j, "{\"ok\":false,\"error\":\"invalid_target\"}");
 		return 0;
 	}
 	if (request->op == IPC_CONFIG_SHOW) {
