@@ -144,7 +144,8 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         "initial settled output",
     )
 
-    assert ctl("capabilities")["version"] == 1
+    caps = ctl("capabilities")
+    assert caps["version"] == 1 and "batch" in caps["actions"], caps
     outputs = ctl("outputs")["outputs"]
     assert len(outputs) == 1, outputs
     output = outputs[0]
@@ -184,6 +185,47 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         assert_idle(sub, 1.8)
         assert ctl("capabilities")["version"] == 1
         assert_tags(1, 1)
+
+        # Multi-step profile batch emits one settled state event.
+        assert ctl(
+            "batch", "gaps", output_id, "off", "layout", output_id, "centered"
+        ) == {"ok": True, "changed": True}
+        assert recv_json(sub, timeout=4.0) == STATE_EVENT
+        assert_idle(sub, 0.1)
+        entry = assert_tags(1, 1)
+        assert entry["gaps_enabled"] is False and entry["layout"] == "|M|", entry
+
+        # Net cancellation (including layout history) is unchanged and stays silent.
+        assert ctl(
+            "batch",
+            "gaps", output_id, "toggle", "layout", output_id, "previous",
+            "gaps", output_id, "toggle", "layout", output_id, "previous",
+        ) == {"ok": True, "changed": False}
+        assert_idle(sub, 0.1)
+
+        # Late invalid target or malformed step aborts all changes without publishing.
+        failed = ctl(
+            "batch", "gaps", output_id, "on", "layout", output_id, "monocle",
+            "gaps", bad_output, "off",
+            expect_ok=False, expect_error="invalid_target",
+        )
+        assert type(failed.get("failed")) is int and failed["failed"] == 3, failed
+        ctl(
+            "batch", "gaps", output_id, "on", "layout", output_id, "bogus",
+            expect_ok=False, expect_error="invalid_request",
+        )
+        assert_idle(sub, 0.1)
+        entry = assert_tags(1, 1)
+        assert entry["gaps_enabled"] is False and entry["layout"] == "|M|", entry
+
+        # Restoring via layout previous verifies history was preserved across rejections.
+        assert ctl(
+            "batch", "gaps", output_id, "on", "layout", output_id, "previous"
+        ) == {"ok": True, "changed": True}
+        assert recv_json(sub, timeout=4.0) == STATE_EVENT
+        assert_idle(sub, 0.1)
+        entry = assert_tags(1, 1)
+        assert entry["gaps_enabled"] is True and entry["layout"] == "[]=", entry
 
         # Repeated values and invalid targets must not publish state.
         assert ctl("gaps", output_id, "off")["changed"]
