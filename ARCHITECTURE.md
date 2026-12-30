@@ -138,3 +138,19 @@ run once per press.
 Resize bindings take priority over runtime shortcuts, then compiled keys
 and layout shortcuts. The bindings query hides overridden normal entries.
 Only the fixed action table can dispatch a runtime shortcut.
+
+## M2g profile and window actions
+
+A `SettingAction` holds a kind, session ID and typed value. The v1 parser
+checks each value against the command grammar. The compositor checks
+control ownership before resolving the ID against the selected output or
+focused mapping. A mismatched ID returns `invalid_target`. An input grab,
+interactive resize or disallowed window operation returns `blocked`.
+Lock denial takes precedence over both.
+
+Compiled layout bindings can supply a custom callback directly to
+`applylayout`. IPC maps named layouts to local callbacks and uses the
+same profile slots. Keyboard resize mode owns its rollback snapshot and
+shares `applyresizestep` with one-shot IPC resize. Explicit settings that
+already match, and resize steps at a limit, skip scheduling. Accepted
+changes publish through the existing settled status path.

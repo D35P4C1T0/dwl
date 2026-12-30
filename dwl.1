@@ -209,6 +209,29 @@ Toggle focused window between floating and tiled state.
 Resize focused window while dragging.
 Tiled windows will be toggled to the floating state.
 .El
+.Sh SESSION CONTROL
+Run
+.Cm dwlctl outputs
+to find the selected output ID and
+.Cm dwlctl clients
+to find the focused client ID.
+Use decimal IDs from the current session.
+.Bl -tag -width Ds
+.It Cm dwlctl layout Ar output Ar layout
+Select tile, monocle, floating, centered or previous for the active tag profile.
+.It Cm dwlctl gaps Ar output Ar state
+Set the profile gap toggle to on, off or toggle.
+.It Cm dwlctl floating Ar client Ar state
+Set the focused window to floating (on), tiled (off) or toggle its state.
+.It Cm dwlctl fullscreen Ar client Ar state
+Use on, off or toggle for the focused window.
+.It Cm dwlctl resize Ar client Ar direction
+Apply one tiled resize step in tile or centered mode.
+Use left or right for master share and up or down for row weight.
+.El
+.Pp
+Commands return JSON.
+Wait for the pending flag to clear before comparing window geometry.
 .Sh STATUS INFORMATION
 .Nm
 writes its status information to standard output.

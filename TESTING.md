@@ -278,3 +278,24 @@ A separate virtual keyboard probe held Alt+j for two seconds while
 reloading its action from focusstack to focus-left. Focus stayed on the
 right until a fresh press moved it left. Removing the repeat generation
 check in a temporary build reproduced the unwanted focus change.
+
+## M2g profile and window actions
+
+Run `make check-unit check-ipc check-focus` with shipped defaults. The
+parser covers valid values, wrong command/value combinations, invalid IDs,
+embedded NULs and trailing data. The headless tests compare keyboard and
+IPC resize widths, verify tag profile isolation and layout history, and
+exercise stale IDs, fullscreen, floating, resize mode, transients, exclusive
+input and session lock. Rejected requests and unchanged profile settings
+must leave the subscription idle.
+
+At e8add39, `make check-windows check-pointer` and
+`tests/outputs/m1-exit.sh --scratch` passed. A temporary DESTDIR install
+passed the IPC scenario. A separate two-output run with the installed
+binaries rejected changes to the unselected output and confirmed that
+all four resize directions return unchanged at their limits. Uninstall
+succeeded.
+
+All four clean matrix lanes passed at e8add39 with 617 IPC parser checks
+and 167 CLI checks. The sanitizer build retained the existing compiler
+warning at util.h:25. No sanitizer errors were reported.

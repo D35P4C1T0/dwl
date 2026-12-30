@@ -217,6 +217,36 @@ the current and previous views. All three commands require the selected
 output. Masks must be nonzero, contain only configured tags and leave
 at least one tag visible.
 
+Use the selected output ID for layout and gap changes. They affect the
+active tag profile. The `tags` query reports its layout symbol and
+`gaps_enabled` flag. The pixel settings from `config show` stay the same.
+
+```sh
+dwlctl layout 1 centered
+dwlctl gaps 1 off
+dwlctl layout 1 previous
+```
+
+Layouts are `tile`, `monocle`, `centered`, `floating` and `previous`.
+Here `previous` switches layout slots on the same profile. A custom build
+can omit layouts from its configuration.
+
+Use the focused client ID to change one window. For example, with a
+focused tile whose ID is 42, run each command separately.
+
+```sh
+dwlctl resize 42 right
+dwlctl floating 42 on
+dwlctl fullscreen 42 toggle
+```
+
+`gaps`, `floating` and `fullscreen` accept `on`, `off` or `toggle`.
+Repeating an explicit setting returns `"changed":false` when already set.
+In tile and centered layouts, `resize` applies one normal keyboard step.
+Left and right adjust the master share. Up and down change row weight,
+which can affect geometry once another window shares the column. Exit
+interactive resize mode before using these commands.
+
 Run `dwlctl subscribe` to watch for changes. It prints a JSON line with
 event `ready`, then one with event `state` when you should refresh your
 queries. Changes can be combined. For example, this prints the initial
@@ -231,7 +261,8 @@ unlocking. Slow readers can also lose their connection.
 
 The socket at `$XDG_RUNTIME_DIR/dwl-$WAYLAND_DISPLAY.sock` is available
 to **all processes running as your user**. They can read window titles
-and change focus, swap tiles, select tags and request a configuration reload.
+and change focus, tiles, layouts, gaps, window states and tags. They can
+also request a configuration reload.
 Only capabilities are available while locked.
 If the runtime directory is not private or the socket cannot be created,
 dwl logs a warning and continues without IPC.
