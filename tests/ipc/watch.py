@@ -185,12 +185,28 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         assert ctl("capabilities")["version"] == 1
         assert_tags(1, 1)
 
+        # Repeated values and invalid targets must not publish state.
+        assert ctl("gaps", output_id, "off")["changed"]
+        assert recv_json(sub) == STATE_EVENT
+        assert assert_tags(1, 1)["gaps_enabled"] is False
+        assert not ctl("gaps", output_id, "off")["changed"]
+        ctl("layout", bad_output, "monocle", expect_ok=False, expect_error="invalid_target")
+        assert_idle(sub, 0.1)
+        assert ctl("layout", output_id, "monocle")["changed"]
+        assert recv_json(sub) == STATE_EVENT
+        assert assert_tags(1, 1)["layout"] == "[M]"
+        assert not ctl("layout", output_id, "monocle")["changed"]
+        assert_idle(sub, 0.1)
+
         # Select tag 2 on the active output, wait for invalidation, then requery settled tags.
         changed = ctl("view", output_id, "2")
         assert changed == {"ok": True, "changed": True}, changed
         event = recv_json(sub, timeout=4.0)
         assert event == STATE_EVENT, event
         assert_tags(2, 1)
+
+        assert assert_tags(2, 1)["gaps_enabled"] is True
+        assert assert_tags(2, 1)["layout"] == "[]="
 
         # Re-selecting the active tag mask is a no-op with changed=false.
         noop = ctl("view", output_id, "2")
@@ -249,6 +265,12 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         assert prev_noop == {"ok": True, "changed": False}, prev_noop
         assert_tags(1, 1)
         assert_idle(sub, 0.1)
+
+        assert assert_tags(1, 1)["gaps_enabled"] is False
+        assert assert_tags(1, 1)["layout"] == "[M]"
+        assert ctl("layout", output_id, "previous")["changed"]
+        assert recv_json(sub) == STATE_EVENT
+        assert assert_tags(1, 1)["layout"] == "[]="
 
         # Sending any client data after subscribe must close the subscription stream.
         sub.send(b"v1 tags")

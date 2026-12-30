@@ -182,6 +182,10 @@ def main():
             r = run_ctl(binary, [flag])
             check(r.returncode == 0 and "Usage: dwlctl" in r.stdout
                   and "view|toggleview <output-id> <mask>" in r.stdout
+                  and "focus|swap|resize <client-id>" in r.stdout
+                  and "layout <output-id> <tile|monocle|floating|centered|previous>" in r.stdout
+                  and "gaps <output-id> <on|off|toggle>" in r.stdout
+                  and "floating|fullscreen <client-id> <on|off|toggle>" in r.stdout
                   and "previous <output-id>" in r.stdout
                   and "subscribe" in r.stdout
                   and "reload" in r.stdout
@@ -243,6 +247,11 @@ def main():
             b"v1 tags": b'{"ok":true,"tags":[]}',
             b"v1 bindings": b'{"ok":true,"bindings":[]}',
             b"v1 capabilities": b'{"ok":true,"version":"v1"}',
+            b"v1 layout 1 centered": b'{"ok":true,"changed":true}',
+            b"v1 gaps 1 toggle": b'{"ok":true,"changed":true}',
+            b"v1 fullscreen 42 on": b'{"ok":true,"changed":true}',
+            b"v1 floating 42 off": b'{"ok":true,"changed":true}',
+            b"v1 resize 42 down": b'{"ok":true,"changed":true}',
             b"v1 swap 42 left": b'{"ok":true,"changed":true}',
             b"v1 focus 7 up": b'{"ok":true,"focused":7}',
             b"v1 view 1 2": b'{"ok":true,"changed":true}',
@@ -310,6 +319,11 @@ def main():
                 (["tags"], b"v1 tags"),
                 (["bindings"], b"v1 bindings"),
                 (["capabilities"], b"v1 capabilities"),
+                (["layout", "1", "centered"], b"v1 layout 1 centered"),
+                (["gaps", "1", "toggle"], b"v1 gaps 1 toggle"),
+                (["fullscreen", "42", "on"], b"v1 fullscreen 42 on"),
+                (["floating", "42", "off"], b"v1 floating 42 off"),
+                (["resize", "42", "down"], b"v1 resize 42 down"),
                 (["swap", "42", "left"], b"v1 swap 42 left"),
                 (["focus", "7", "up"], b"v1 focus 7 up"),
                 (["view", "1", "2"], b"v1 view 1 2"),

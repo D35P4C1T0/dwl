@@ -20,7 +20,7 @@ CONFIG_SRC = src/config/chord.c src/config/bindings.c src/config/read.c src/conf
 CONFIG_HEADERS = src/config/runtime.h src/config/bindings.h src/vendor/tomlc17/tomlc17.h
 
 SRC = dwl.c $(CONFIG_SRC) src/config/watch.c src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
-HEADERS = $(CONFIG_HEADERS) src/config/watch.h src/actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
+HEADERS = $(CONFIG_HEADERS) src/config/watch.h src/actions.h src/output_actions.h src/window_actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
 all: dwl dwlctl
 
@@ -28,7 +28,7 @@ all: dwl dwlctl
 tomlc17.o: src/vendor/tomlc17/tomlc17.c src/vendor/tomlc17/tomlc17.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c17 -Wall -Wextra -Wpedantic -c src/vendor/tomlc17/tomlc17.c -o $@
 
-dwlctl: $(CONFIG_SRC) $(CONFIG_HEADERS) src/ipc/dwlctl.c src/ipc/protocol.h src/layouts/direction.h
+dwlctl: $(CONFIG_SRC) $(CONFIG_HEADERS) src/ipc/dwlctl.c src/actions.h src/ipc/protocol.h src/layouts/direction.h
 	$(CC) $(CPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS) src/ipc/dwlctl.c $(CONFIG_SRC) $(LDFLAGS) -o $@
 check-ipc: dwl dwlctl
 	python3 tests/ipc/test_ctl.py ./dwlctl

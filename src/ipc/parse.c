@@ -100,69 +100,53 @@ parse_direction(const char *s, size_t len, DwlDirection *out)
 }
 
 static int
-parse_toggle(const char *s, size_t len, SettingValue *out)
+parse_setting(const char *s, size_t len, SettingKind *kind)
 {
-	if (tok_eq(s, len, "on")) {
-		*out = ValueOn;
-		return 1;
-	}
-	if (tok_eq(s, len, "off")) {
-		*out = ValueOff;
-		return 1;
-	}
-	if (tok_eq(s, len, "toggle")) {
-		*out = ValueToggle;
-		return 1;
+	static const char *const names[] = {
+		[SettingLayout] = "layout", [SettingGaps] = "gaps",
+		[SettingFloating] = "floating", [SettingFullscreen] = "fullscreen",
+		[SettingResize] = "resize",
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(names) / sizeof(*names); i++) {
+		if (tok_eq(s, len, names[i])) {
+			*kind = (SettingKind)i;
+			return 1;
+		}
 	}
 	return 0;
 }
 
 static int
-parse_layout(const char *s, size_t len, SettingValue *out)
+parse_value(const char *s, size_t len, SettingKind kind, SettingValue *value)
 {
-	if (tok_eq(s, len, "tile")) {
-		*out = ValueTile;
-		return 1;
-	}
-	if (tok_eq(s, len, "monocle")) {
-		*out = ValueMonocle;
-		return 1;
-	}
-	if (tok_eq(s, len, "floating")) {
-		*out = ValueFloating;
-		return 1;
-	}
-	if (tok_eq(s, len, "centered")) {
-		*out = ValueCentered;
-		return 1;
-	}
-	if (tok_eq(s, len, "previous")) {
-		*out = ValuePrevious;
-		return 1;
-	}
-	return 0;
-}
-
-static int
-parse_resize_dir(const char *s, size_t len, SettingValue *out)
-{
+	struct option { const char *name; SettingValue value; };
+	static const struct option layouts[] = {
+		{ "tile", ValueTile }, { "monocle", ValueMonocle },
+		{ "floating", ValueFloating }, { "centered", ValueCentered },
+		{ "previous", ValuePrevious }, { NULL, 0 }
+	}, toggles[] = {
+		{ "on", ValueOn }, { "off", ValueOff }, { "toggle", ValueToggle }, { NULL, 0 }
+	};
+	const struct option *entry;
+	static const SettingValue directions[] = {
+		[DWL_DIR_LEFT] = ValueLeft, [DWL_DIR_RIGHT] = ValueRight,
+		[DWL_DIR_UP] = ValueUp, [DWL_DIR_DOWN] = ValueDown,
+	};
 	DwlDirection dir;
 
-	if (!parse_direction(s, len, &dir))
-		return 0;
-	switch (dir) {
-	case DWL_DIR_LEFT:
-		*out = ValueLeft;
+	if (kind == SettingResize) {
+		if (!parse_direction(s, len, &dir))
+			return 0;
+		*value = directions[dir];
 		return 1;
-	case DWL_DIR_RIGHT:
-		*out = ValueRight;
-		return 1;
-	case DWL_DIR_UP:
-		*out = ValueUp;
-		return 1;
-	case DWL_DIR_DOWN:
-		*out = ValueDown;
-		return 1;
+	}
+	for (entry = kind == SettingLayout ? layouts : toggles; entry->name; entry++) {
+		if (tok_eq(s, len, entry->name)) {
+			*value = entry->value;
+			return 1;
+		}
 	}
 	return 0;
 }
@@ -239,38 +223,13 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 			return 0;
 		*out = req;
 		return 1;
-	} else if (tok_eq(tok, tok_len, "layout")
-			|| tok_eq(tok, tok_len, "gaps")
-			|| tok_eq(tok, tok_len, "floating")
-			|| tok_eq(tok, tok_len, "fullscreen")
-			|| tok_eq(tok, tok_len, "resize")) {
-		int ok;
-
+	} else if (parse_setting(tok, tok_len, &req.kind)) {
 		req.op = IPC_SETTING;
-		if (tok_eq(tok, tok_len, "layout"))
-			req.kind = SettingLayout;
-		else if (tok_eq(tok, tok_len, "gaps"))
-			req.kind = SettingGaps;
-		else if (tok_eq(tok, tok_len, "floating"))
-			req.kind = SettingFloating;
-		else if (tok_eq(tok, tok_len, "fullscreen"))
-			req.kind = SettingFullscreen;
-		else
-			req.kind = SettingResize;
-		if (!more)
-			return 0;
-		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+		if (!more || !next_token(data, len, &pos, &tok, &tok_len, &more)
 				|| !more || !parse_positive_u64(tok, tok_len, &req.id))
 			return 0;
-		if (!next_token(data, len, &pos, &tok, &tok_len, &more) || more)
-			return 0;
-		if (req.kind == SettingLayout)
-			ok = parse_layout(tok, tok_len, &req.value);
-		else if (req.kind == SettingResize)
-			ok = parse_resize_dir(tok, tok_len, &req.value);
-		else
-			ok = parse_toggle(tok, tok_len, &req.value);
-		if (!ok)
+		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+				|| more || !parse_value(tok, tok_len, req.kind, &req.value))
 			return 0;
 		*out = req;
 		return 1;

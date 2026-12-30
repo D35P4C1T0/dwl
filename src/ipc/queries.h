@@ -136,7 +136,8 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	if (request->op == IPC_CAPABILITIES) {
 		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
 				"\"tags\",\"bindings\",\"capabilities\",\"config show\"],"
-				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\",\"reload\"],\"events\":[\"state\"]}");
+				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\",\"reload\","
+				"\"layout\",\"gaps\",\"floating\",\"fullscreen\",\"resize\"],\"events\":[\"state\"]}");
 		return 0;
 	}
 	if (locked) {
@@ -156,8 +157,11 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	}
 	if (request->op == IPC_SUBSCRIBE)
 		return 1;
-	if (request->op == IPC_SWAP || request->op == IPC_FOCUS || view_action) {
-		if (view_action)
+	if (request->op == IPC_SWAP || request->op == IPC_FOCUS || view_action
+			|| request->op == IPC_SETTING) {
+		if (request->op == IPC_SETTING)
+			result = dispatchsetting((SettingAction){ request->kind, request->id, request->value });
+		else if (view_action)
 			result = controlview(request);
 		else
 			result = dispatchdirection((DirectionAction){
@@ -212,6 +216,7 @@ controlrequest(const struct ipc_request *request, struct json *j)
 				json_printf(j, ",\"count\":%u,\"current\":%u,\"previous\":%u,\"layout\":",
 						m->views.tag_count, m->views.cur.mask, m->views.prev.mask);
 				json_string(j, layout(m)->symbol);
+				json_printf(j, ",\"gaps_enabled\":%s", profile(m)->gaps_disabled ? "false" : "true");
 			}
 			json_printf(j, "}");
 			first = 0;

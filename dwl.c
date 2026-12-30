@@ -2475,6 +2475,26 @@ pollconfig(void *data)
 	return 0;
 }
 
+#include "src/output_actions.h"
+#include "src/window_actions.h"
+
+static ActionResult
+dispatchsetting(SettingAction action)
+{
+	if (controlblocked())
+		return ActionBlocked;
+	switch (action.kind) {
+	case SettingLayout:
+	case SettingGaps:
+		return dispatchoutput(action);
+	case SettingFloating:
+	case SettingFullscreen:
+	case SettingResize:
+		return dispatchwindow(action);
+	}
+	return ActionInvalidTarget;
+}
+
 #include "src/ipc/queries.h"
 
 static void
@@ -3703,15 +3723,9 @@ setfullscreen(Client *c, int fullscreen)
 void
 setlayout(const Arg *arg)
 {
-	if (!selmon)
-		return;
-	if (!arg || !arg->v || arg->v != layout(selmon))
-		profile(selmon)->sellt ^= 1;
-	if (arg && arg->v)
-		profile(selmon)->lt[profile(selmon)->sellt] = arg->v;
-	strncpy(selmon->ltsymbol, layout(selmon)->symbol, LENGTH(selmon->ltsymbol));
-	arrange(selmon);
-	printstatus();
+	/* Local configurations can also supply custom layout callbacks. */
+	if (!controlblocked())
+		applylayout(arg ? arg->v : NULL);
 }
 
 /* arg > 1.0 will set mfact absolutely */
@@ -4302,19 +4316,15 @@ resizearrow(const Arg *arg)
 {
 	const ResizeStep *step = arg->v;
 	Client *c = geometrytarget();
-	struct resize_state next;
+	ActionResult result;
 
-	if (!windowaction(c) || c->id != resize_owner || c->isfloating
-			|| (layout(selmon)->arrange != tile && layout(selmon)->arrange != centeredmaster)) {
+	if (!windowaction(c) || c->id != resize_owner) {
 		endresize();
 		return;
 	}
-	next = resize_step((struct resize_state){ profile(selmon)->mfact, c->weight },
-			step->horizontal, step->vertical, step->fine);
-	profile(selmon)->mfact = next.ratio;
-	c->weight = next.weight;
-	layout(selmon)->arrange(selmon);
-	transactionschedule();
+	result = applyresizestep(c, step);
+	if (result == ActionBlocked || result == ActionInvalidTarget)
+		endresize();
 }
 
 void
@@ -4448,27 +4458,21 @@ floatkey(const Arg *arg)
 void
 togglegaps(const Arg *arg)
 {
-	if (!selmon)
-		return;
-	profile(selmon)->gaps_disabled ^= 1;
-	arrange(selmon);
+	dispatchsetting((SettingAction){ SettingGaps, selmon ? selmon->id : 0, ValueToggle });
 }
 
 void
 togglefloating(const Arg *arg)
 {
-	Client *sel = focustop(selmon);
-	/* return if fullscreen */
-	if (sel && !sel->scratch && !sel->isfullscreen && !sel->maximized && !sel->ontop)
-		setfloating(sel, !sel->isfloating);
+	dispatchsetting((SettingAction){ SettingFloating,
+			focused_client ? focused_client->id : 0, ValueToggle });
 }
 
 void
 togglefullscreen(const Arg *arg)
 {
-	Client *sel = focustop(selmon);
-	if (sel)
-		setfullscreen(sel, !sel->isfullscreen);
+	dispatchsetting((SettingAction){ SettingFullscreen,
+			focused_client ? focused_client->id : 0, ValueToggle });
 }
 
 void

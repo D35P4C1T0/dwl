@@ -79,6 +79,7 @@ def exercise():
             "ok": True, "watching": False, "gaps": {"inner": 6, "outer": 8, "smart": True}
         }
         assert {"focus", "swap", "view", "toggleview", "previous", "reload"} <= set(caps["actions"])
+        assert {"layout", "gaps", "resize", "floating", "fullscreen"} <= set(caps["actions"])
         assert ctl("clients")["clients"] == []
         output = ctl("outputs")["outputs"][0]
         assert output["enabled"] and output["id"] == ctl("tags")["tags"][0]["output"]
@@ -232,6 +233,10 @@ def exercise():
     wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["geometry"]["width"] == w_ipc)
     assert ctl("resize", origin["id"], "left")["changed"]
     wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["geometry"]["width"] == w0)
+    sp.run([root / "key", "alt+r"], env=env, check=True, timeout=4)
+    ctl("layout", out_id, "monocle", error="blocked")
+    ctl("resize", origin["id"], "right", error="blocked")
+    sp.run([root / "key", "return"], env=env, check=True, timeout=4)
     assert ctl("resize", origin["id"], "up")["changed"]
     assert ctl("resize", origin["id"], "down")["changed"]
 
@@ -292,6 +297,8 @@ def exercise():
     children[1].terminate()
     wait_for(lambda: settled(1))
     ctl("focus", origin["id"], "left", error="invalid_target")
+    for op, value in (("resize", "left"), ("floating", "on"), ("fullscreen", "toggle")):
+        ctl(op, origin["id"], value, error="invalid_target")
     assert not ctl("swap", other["id"], "right")["changed"]
 
 

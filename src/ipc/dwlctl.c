@@ -50,8 +50,11 @@ usage(FILE *fp)
 {
 	fprintf(fp,
 		"Usage: dwlctl clients|outputs|tags|bindings|capabilities|subscribe|reload\n"
-		"       dwlctl focus|swap <id> <left|right|up|down>\n"
+		"       dwlctl focus|swap|resize <client-id> <left|right|up|down>\n"
 		"       dwlctl view|toggleview <output-id> <mask>\n"
+		"       dwlctl layout <output-id> <tile|monocle|floating|centered|previous>\n"
+		"       dwlctl gaps <output-id> <on|off|toggle>\n"
+		"       dwlctl floating|fullscreen <client-id> <on|off|toggle>\n"
 		"       dwlctl previous <output-id>\n"
 		"       dwlctl config check [path]\n"
 		"       dwlctl config show\n"

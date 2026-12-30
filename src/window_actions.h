@@ -33,10 +33,7 @@ dispatchwindow(SettingAction a)
 {
 	Client *c = focused_client;
 	ResizeStep step = { 0, 0, 0 };
-	int want = 0;
-
-	if (controlblocked())
-		return ActionBlocked;
+	int want;
 
 	switch (a.kind) {
 	case SettingFloating:

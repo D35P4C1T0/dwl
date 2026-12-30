@@ -35,17 +35,12 @@ applylayout(const Layout *next)
 		return ActionInvalidTarget;
 	p = profile(selmon);
 	cur = p->lt[p->sellt];
-	if (next) {
-		if (next == cur)
-			return ActionUnchanged;
-		p->sellt ^= 1;
-		p->lt[p->sellt] = next;
-	} else {
-		if (!p->lt[p->sellt ^ 1] || p->lt[p->sellt ^ 1] == cur)
-			return ActionUnchanged;
-		p->sellt ^= 1;
-	}
-	snprintf(selmon->ltsymbol, LENGTH(selmon->ltsymbol), "%s", layout(selmon)->symbol);
+	if (!next)
+		next = p->lt[p->sellt ^ 1];
+	if (!next || next == cur)
+		return ActionUnchanged;
+	p->sellt ^= 1;
+	p->lt[p->sellt] = next;
 	arrange(selmon);
 	printstatus();
 	return ActionChanged;
