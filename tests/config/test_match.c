@@ -167,6 +167,26 @@ test_rules_equal(void)
 	b = a; b.items[1].floating = -1;
 	CHECK(rules_equal(&a, &b) == 0);
 
+	/* Both border_color and focus_color participate in semantic equality. */
+	snprintf(a.items[0].border_color, sizeof(a.items[0].border_color), "#112233");
+	snprintf(a.items[0].focus_color, sizeof(a.items[0].focus_color), "#aabbcc");
+	b = a;
+	b.items[0].line = 404;
+	CHECK(rules_equal(&a, &b) == 1);
+	b = a; snprintf(b.items[0].border_color, sizeof(b.items[0].border_color), "#112234");
+	CHECK(rules_equal(&a, &b) == 0);
+	b = a; b.items[0].border_color[0] = '\0';
+	CHECK(rules_equal(&a, &b) == 0);
+	b = a; snprintf(b.items[0].focus_color, sizeof(b.items[0].focus_color), "#aabbcd");
+	CHECK(rules_equal(&a, &b) == 0);
+	b = a; b.items[0].focus_color[0] = '\0';
+	CHECK(rules_equal(&a, &b) == 0);
+	/* Trailing bytes after NUL in empty color strings are ignored. */
+	b = a;
+	a.items[1].border_color[0] = '\0'; a.items[1].border_color[2] = 'x';
+	b.items[1].border_color[0] = '\0'; b.items[1].border_color[2] = 'y';
+	CHECK(rules_equal(&a, &b) == 1);
+
 	/* Full capacity CONFIG_RULES_MAX comparison. */
 	a.count = CONFIG_RULES_MAX;
 	b.count = CONFIG_RULES_MAX;
@@ -179,11 +199,110 @@ test_rules_equal(void)
 	CHECK(rules_equal(&a, &b) == 0);
 }
 
+static void
+set_colors(struct placement_rule *r, const char *border, const char *focus)
+{
+	if (border)
+		snprintf(r->border_color, sizeof(r->border_color), "%s", border);
+	if (focus)
+		snprintf(r->focus_color, sizeof(r->focus_color), "%s", focus);
+}
+
+static int
+trace_empty(struct rule_trace t)
+{
+	return t.placement_matches == 0 && t.style_matches == 0
+		&& t.floating == 0 && t.tags == 0 && t.move_to == 0
+		&& t.border_color == 0 && t.focus_color == 0;
+}
+
+static void
+test_rule_trace(void)
+{
+	const struct rule_context ctx = {
+		.app_id = "org.codeberg.dnkl.foot",
+		.title = "Editor",
+		.role = "toplevel",
+		.output = "DP-1",
+		.xclass = NULL,
+	};
+	struct config_rules rules;
+	struct rule_trace t;
+	size_t i;
+
+	/* NULL, empty, and oversized inputs return zeroed trace safely. */
+	memset(&rules, 0xAA, sizeof(rules));
+	rules.count = 0;
+	CHECK(trace_empty(rule_trace(NULL, &ctx)));
+	CHECK(trace_empty(rule_trace(&rules, NULL)));
+	CHECK(trace_empty(rule_trace(NULL, NULL)));
+	CHECK(trace_empty(rule_trace(&rules, &ctx)));
+	rules.count = CONFIG_RULES_MAX + 1;
+	CHECK(trace_empty(rule_trace(&rules, &ctx)));
+
+	/* Non-matching rules and matching rule with no actions leave trace empty. */
+	memset(&rules, 0, sizeof(rules));
+	rules.count = 2;
+	rules.items[0] = make_rule("alacritty", NULL, NULL, NULL, NULL, "DP-2", 2u, 1, 1);
+	set_colors(&rules.items[0], "#111111", "#222222");
+	rules.items[1] = make_rule("foot", NULL, NULL, NULL, NULL, NULL, 0u, -1, 2);
+	CHECK(trace_empty(rule_trace(&rules, &ctx)));
+
+	/* Separate placement-only, style-only, mixed, partial overrides, and non-matches. */
+	memset(&rules, 0, sizeof(rules));
+	rules.count = 6;
+	/* Rule 1 (bit 0): placement-only (floating=1, tags=2) */
+	rules.items[0] = make_rule("foot", NULL, NULL, NULL, NULL, NULL, 2u, 1, 10);
+	/* Rule 2 (bit 1): style-only (border_color only) */
+	rules.items[1] = make_rule(NULL, "Editor", NULL, NULL, NULL, NULL, 0u, -1, 20);
+	set_colors(&rules.items[1], "#112233", NULL);
+	/* Rule 3 (bit 2): non-matching (wrong output) */
+	rules.items[2] = make_rule("foot", NULL, NULL, "DP-2", NULL, "DP-2", 8u, 0, 30);
+	set_colors(&rules.items[2], "#999999", "#888888");
+	/* Rule 4 (bit 3): mixed (floating=0 overrides rule 1, move_to="DP-2", focus_color) */
+	rules.items[3] = make_rule(NULL, NULL, "toplevel", "DP-1", NULL, "DP-2", 0u, 0, 40);
+	set_colors(&rules.items[3], NULL, "#445566");
+	/* Rule 5 (bit 4): style-only overriding border_color only */
+	rules.items[4] = make_rule("foot", "Editor", NULL, NULL, NULL, NULL, 0u, -1, 50);
+	set_colors(&rules.items[4], "#abcdef", NULL);
+	/* Rule 6 (bit 5): placement-only overriding tags only */
+	rules.items[5] = make_rule("foot", NULL, "toplevel", NULL, NULL, NULL, 4u, -1, 60);
+
+	t = rule_trace(&rules, &ctx);
+	CHECK(t.placement_matches == (UINT32_C(1) << 0 | UINT32_C(1) << 3 | UINT32_C(1) << 5));
+	CHECK(t.style_matches == (UINT32_C(1) << 1 | UINT32_C(1) << 3 | UINT32_C(1) << 4));
+	CHECK(t.floating == 4);
+	CHECK(t.tags == 6);
+	CHECK(t.move_to == 4);
+	CHECK(t.border_color == 5);
+	CHECK(t.focus_color == 4);
+
+	/* Index 32 (items[31], bit 31 = 0x80000000u, 1-based winner 32). */
+	memset(&rules, 0, sizeof(rules));
+	rules.count = CONFIG_RULES_MAX;
+	for (i = 0; i < CONFIG_RULES_MAX; i++)
+		rules.items[i] = make_rule("nomatch", NULL, NULL, NULL, NULL, NULL, 1u, -1, (int)(i + 1));
+	rules.items[0] = make_rule("foot", NULL, NULL, NULL, NULL, "DP-1", 1u, 1, 1);
+	set_colors(&rules.items[0], "#102030", "#405060");
+	rules.items[31] = make_rule("foot", NULL, NULL, "DP-1", NULL, NULL, 16u, -1, 32);
+	set_colors(&rules.items[31], NULL, "#00ff00");
+
+	t = rule_trace(&rules, &ctx);
+	CHECK(t.placement_matches == (UINT32_C(1) | (UINT32_C(1) << 31)));
+	CHECK(t.style_matches == (UINT32_C(1) | (UINT32_C(1) << 31)));
+	CHECK(t.floating == 1);
+	CHECK(t.tags == 32);
+	CHECK(t.move_to == 1);
+	CHECK(t.border_color == 1);
+	CHECK(t.focus_color == 32);
+}
+
 int
 main(void)
 {
 	test_rule_matches();
 	test_rules_equal();
-	puts("PASS placement rule matching and ordered semantic equality");
+	test_rule_trace();
+	puts("PASS placement rule matching, tracing and ordered semantic equality");
 	return 0;
 }

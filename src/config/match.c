@@ -47,6 +47,8 @@ rule_equal(const struct placement_rule *a, const struct placement_rule *b)
 		&& strcmp(a->output, b->output) == 0
 		&& strcmp(a->xclass, b->xclass) == 0
 		&& strcmp(a->move_to, b->move_to) == 0
+		&& strcmp(a->border_color, b->border_color) == 0
+		&& strcmp(a->focus_color, b->focus_color) == 0
 		&& a->tags == b->tags
 		&& a->floating == b->floating;
 }
@@ -63,4 +65,44 @@ rules_equal(const struct config_rules *a, const struct config_rules *b)
 			return 0;
 	}
 	return 1;
+}
+
+struct rule_trace
+rule_trace(const struct config_rules *rules, const struct rule_context *ctx)
+{
+	struct rule_trace trace = {0};
+	size_t i;
+
+	if (!rules || !ctx || rules->count > CONFIG_RULES_MAX)
+		return trace;
+	for (i = 0; i < rules->count; i++) {
+		const struct placement_rule *r = &rules->items[i];
+		int has_floating = r->floating == 0 || r->floating == 1;
+		int has_placement = has_floating || r->tags != 0 || r->move_to[0] != '\0';
+		int has_style = r->border_color[0] != '\0' || r->focus_color[0] != '\0';
+		uint32_t bit;
+		unsigned idx;
+
+		if (!rule_matches(r, ctx))
+			continue;
+		bit = UINT32_C(1) << i;
+		idx = (unsigned)(i + 1);
+		if (has_placement) {
+			trace.placement_matches |= bit;
+			if (has_floating)
+				trace.floating = idx;
+			if (r->tags != 0)
+				trace.tags = idx;
+			if (r->move_to[0] != '\0')
+				trace.move_to = idx;
+		}
+		if (has_style) {
+			trace.style_matches |= bit;
+			if (r->border_color[0] != '\0')
+				trace.border_color = idx;
+			if (r->focus_color[0] != '\0')
+				trace.focus_color = idx;
+		}
+	}
+	return trace;
 }
