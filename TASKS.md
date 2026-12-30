@@ -361,3 +361,7 @@ one settled state event. Capabilities actions include batch.
 B2h and D2h syntax check and verify expected unsupported baseline using
 a temporary git archive export with ~/.local/opt/dwl-m2c/run make -j4
 and the same wrapper for headless tests. Lead verifies positive scenarios.
+
+The four returning Gemini Neon High threads started on local develop
+`9977f59a0cafb989401052efd48875efce591df9`. Antigravity runs task/A2h
+and task/B2h. Antigravity 2 runs task/C2h and task/D2h.
