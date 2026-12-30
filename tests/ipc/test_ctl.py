@@ -186,6 +186,7 @@ def main():
                   and "layout <output-id> <tile|monocle|floating|centered|previous>" in r.stdout
                   and "gaps <output-id> <on|off|toggle>" in r.stdout
                   and "floating|fullscreen <client-id> <on|off|toggle>" in r.stdout
+                  and "batch <op id value>... (1-8: layout|gaps|floating|fullscreen|resize)" in r.stdout
                   and "previous <output-id>" in r.stdout
                   and "subscribe" in r.stdout
                   and "reload" in r.stdout
@@ -208,6 +209,7 @@ def main():
             ["previous", "1\n"],
             ["reload", "a b"],
             ["reload", "a\nb"],
+            ["batch", "gaps", "1", "on off"],
         ):
             r = run_ctl(binary, bad_argv, runtime_dir, display)
             check(r.returncode != 0 and r.stdout == "", f"bad argv {bad_argv!r} must fail")
@@ -215,8 +217,12 @@ def main():
         r = run_ctl(binary, ["a" * 254], runtime_dir, display)
         check(r.returncode != 0 and "exceeds" in r.stderr, "257-byte request must fail")
 
+        r = run_ctl(binary, ["batch", *["gaps", "1", "toggle"] * 20], runtime_dir, display)
+        check(r.returncode != 0 and r.stdout == "" and "exceeds" in r.stderr,
+              f"overlong batch must fail locally: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
         # 3. Environment validation.
-        for argv in (["clients"], ["reload"], ["config", "show"]):
+        for argv in (["clients"], ["reload"], ["config", "show"], ["batch", "gaps", "1", "off"]):
             r = run_ctl(binary, argv, None, display)
             check(r.returncode != 0 and "XDG_RUNTIME_DIR" in r.stderr,
                   f"missing XDG_RUNTIME_DIR for {argv}")
@@ -252,6 +258,15 @@ def main():
             b"v1 fullscreen 42 on": b'{"ok":true,"changed":true}',
             b"v1 floating 42 off": b'{"ok":true,"changed":true}',
             b"v1 resize 42 down": b'{"ok":true,"changed":true}',
+            b"v1 batch gaps 1 off layout 1 centered resize 42 right": b'{"ok":true,"changed":true}',
+            b"v1 batch gaps 1 on gaps 1 off": b'{"ok":true,"changed":false}',
+            b"v1 batch gaps 1 off resize 42 right": b'{"ok":false,"error":"blocked","failed":2}',
+            b"v1 batch layout 99 tile": b'{"ok":false,"error":"invalid_target","failed":1}',
+            b"v1 batch gaps 1 toggle": b'{"ok":false,"error":"locked"}',
+            b"v1 batch": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 batch gaps 1": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 batch swap 42 left": b'{"ok":false,"error":"invalid_request"}',
+            b"v1 batch" + b" gaps 1 on" * 9: b'{"ok":false,"error":"invalid_request"}',
             b"v1 swap 42 left": b'{"ok":true,"changed":true}',
             b"v1 focus 7 up": b'{"ok":true,"focused":7}',
             b"v1 view 1 2": b'{"ok":true,"changed":true}',
@@ -324,6 +339,10 @@ def main():
                 (["fullscreen", "42", "on"], b"v1 fullscreen 42 on"),
                 (["floating", "42", "off"], b"v1 floating 42 off"),
                 (["resize", "42", "down"], b"v1 resize 42 down"),
+                (["batch", "gaps", "1", "off", "layout", "1", "centered", "resize", "42", "right"],
+                 b"v1 batch gaps 1 off layout 1 centered resize 42 right"),
+                (["batch", "gaps", "1", "on", "gaps", "1", "off"],
+                 b"v1 batch gaps 1 on gaps 1 off"),
                 (["swap", "42", "left"], b"v1 swap 42 left"),
                 (["focus", "7", "up"], b"v1 focus 7 up"),
                 (["view", "1", "2"], b"v1 view 1 2"),
@@ -374,7 +393,7 @@ def main():
                   and len(srv.received) == n_recv,
                   f"config show extra contacted server: rc={r.returncode} err={r.stderr!r}")
 
-            # 4b. toggleview, previous, reload and config show are strictly one-shot (exit before peer closes).
+            # 4b. toggleview, previous, reload, config show and batch are strictly one-shot (exit before peer closes).
             hold_one_shot[0] = True
             try:
                 for argv, wire, expected_payload in (
@@ -382,6 +401,9 @@ def main():
                     (["previous", "1"], b"v1 previous 1", replies[b"v1 previous 1"]),
                     (["reload"], b"v1 reload", reload_reply[0]),
                     (["config", "show"], b"v1 config show", config_show_reply[0]),
+                    (["batch", "gaps", "1", "off", "layout", "1", "centered", "resize", "42", "right"],
+                     b"v1 batch gaps 1 off layout 1 centered resize 42 right",
+                     replies[b"v1 batch gaps 1 off layout 1 centered resize 42 right"]),
                 ):
                     release_hold.clear()
                     hold_done.clear()
@@ -422,6 +444,14 @@ def main():
                 (["previous"], b"v1 previous"),
                 (["previous", "1", "2"], b"v1 previous 1 2"),
                 (["reload", "/tmp/other.toml"], b"v1 reload /tmp/other.toml"),
+                (["batch", "gaps", "1", "off", "resize", "42", "right"],
+                 b"v1 batch gaps 1 off resize 42 right"),
+                (["batch", "layout", "99", "tile"], b"v1 batch layout 99 tile"),
+                (["batch", "gaps", "1", "toggle"], b"v1 batch gaps 1 toggle"),
+                (["batch"], b"v1 batch"),
+                (["batch", "gaps", "1"], b"v1 batch gaps 1"),
+                (["batch", "swap", "42", "left"], b"v1 batch swap 42 left"),
+                (["batch", *["gaps", "1", "on"] * 9], b"v1 batch" + b" gaps 1 on" * 9),
                 (["subscribe", "extra"], b"v1 subscribe extra"),
             ):
                 r = run_ctl(binary, argv, runtime_dir, display)

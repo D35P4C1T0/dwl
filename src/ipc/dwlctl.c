@@ -1,5 +1,5 @@
 /*
- * Standalone control-socket CLI for dwl (C2a/C2b/C2c/C2d/C2e).
+ * Standalone control-socket CLI for dwl (C2a/C2b/C2c/C2d/C2e/C2h).
  * See LICENSE file for copyright and license details.
  *
  * Handles offline `config check [path]` via config_load, or joins argv with
@@ -55,10 +55,12 @@ usage(FILE *fp)
 		"       dwlctl layout <output-id> <tile|monocle|floating|centered|previous>\n"
 		"       dwlctl gaps <output-id> <on|off|toggle>\n"
 		"       dwlctl floating|fullscreen <client-id> <on|off|toggle>\n"
+		"       dwlctl batch <op id value>... (1-%d: layout|gaps|floating|fullscreen|resize)\n"
 		"       dwlctl previous <output-id>\n"
 		"       dwlctl config check [path]\n"
 		"       dwlctl config show\n"
-		"       dwlctl --help\n");
+		"       dwlctl --help\n",
+		IPC_BATCH_MAX);
 }
 
 static int
