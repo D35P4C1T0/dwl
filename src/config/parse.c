@@ -350,10 +350,13 @@ validate_root(toml_datum_t toptab, struct runtime_config *candidate,
 
 		if (key_has_nul(key, klen)) {
 			set_error(error, datum_line(val),
-					"key contains NUL byte; use [gaps] or [bindings]");
+					"key contains NUL byte; use [gaps], [bindings] or [[rules]]");
 			return 0;
 		}
-		if (key_eq(key, klen, "bindings")) {
+		if (key_eq(key, klen, "rules")) {
+			if (!config_rules_parse(&val, &candidate->rules, error))
+				return 0;
+		} else if (key_eq(key, klen, "bindings")) {
 			if (!config_bindings_parse(&val, &candidate->bindings, error))
 				return 0;
 		} else if (key_eq(key, klen, "gaps")) {
@@ -367,13 +370,13 @@ validate_root(toml_datum_t toptab, struct runtime_config *candidate,
 				return 0;
 		} else if (klen == 0) {
 			set_error(error, datum_line(val),
-					"unknown empty key; use [gaps] or [bindings]");
+					"unknown empty key; use [gaps], [bindings] or [[rules]]");
 			return 0;
 		} else {
 			char shown[48];
 			config_format_text(key, klen, shown, sizeof(shown));
 			set_error(error, datum_line(val),
-					"unknown key '%s'; use [gaps] or [bindings]",
+					"unknown key '%s'; use [gaps], [bindings] or [[rules]]",
 					shown);
 			return 0;
 		}

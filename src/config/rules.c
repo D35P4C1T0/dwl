@@ -34,39 +34,7 @@ key_eq(const char *key, int klen, const char *lit)
 	return key && klen >= 0 && (size_t)klen == n && !memcmp(key, lit, n);
 }
 
-static int
-valid_utf8(const unsigned char *s, size_t len)
-{
-	size_t i = 0;
-
-	while (i < len) {
-		unsigned char b0 = s[i];
-		if (b0 < 0x80) {
-			i++;
-		} else if (b0 >= 0xc2 && b0 <= 0xdf) {
-			if (i + 1 >= len || (s[i + 1] & 0xc0) != 0x80)
-				return 0;
-			i += 2;
-		} else if (b0 >= 0xe0 && b0 <= 0xef) {
-			if (i + 2 >= len || (s[i + 1] & 0xc0) != 0x80 || (s[i + 2] & 0xc0) != 0x80)
-				return 0;
-			if ((b0 == 0xe0 && s[i + 1] < 0xa0) || (b0 == 0xed && s[i + 1] >= 0xa0))
-				return 0;
-			i += 3;
-		} else if (b0 >= 0xf0 && b0 <= 0xf4) {
-			if (i + 3 >= len || (s[i + 1] & 0xc0) != 0x80
-					|| (s[i + 2] & 0xc0) != 0x80 || (s[i + 3] & 0xc0) != 0x80)
-				return 0;
-			if ((b0 == 0xf0 && s[i + 1] < 0x90) || (b0 == 0xf4 && s[i + 1] > 0x8f))
-				return 0;
-			i += 4;
-		} else {
-			return 0;
-		}
-	}
-	return 1;
-}
-
+/* config_parse enables tomlc17 UTF-8 validation for the entire input. */
 static int
 parse_rule_string(const char *field, toml_datum_t val, int fallback_line,
 		char dst[CONFIG_RULE_TEXT], struct config_error *error)
@@ -95,8 +63,6 @@ parse_rule_string(const char *field, toml_datum_t val, int fallback_line,
 			return fail(error, ln,
 					"rule %s must not contain ASCII control characters or DEL", field);
 	}
-	if (!valid_utf8((const unsigned char *)s, (size_t)len))
-		return fail(error, ln, "rule %s must be valid UTF-8", field);
 
 	memcpy(dst, s, (size_t)len);
 	dst[len] = '\0';
@@ -130,31 +96,7 @@ parse_rule(toml_datum_t elem, int fallback_line, struct placement_rule *rule,
 		if (!key || klen < 0 || memchr(key, '\0', (size_t)klen))
 			return fail(error, ln, "rule key contains NUL byte; use supported rule keys");
 
-		if (key_eq(key, klen, "app_id")) {
-			if (!parse_rule_string("app_id", val, ln, rule->app_id, error))
-				return 0;
-			has_match = 1;
-		} else if (key_eq(key, klen, "title")) {
-			if (!parse_rule_string("title", val, ln, rule->title, error))
-				return 0;
-			has_match = 1;
-		} else if (key_eq(key, klen, "role")) {
-			if (!parse_rule_string("role", val, ln, rule->role, error))
-				return 0;
-			has_match = 1;
-		} else if (key_eq(key, klen, "output")) {
-			if (!parse_rule_string("output", val, ln, rule->output, error))
-				return 0;
-			has_match = 1;
-		} else if (key_eq(key, klen, "xclass")) {
-			if (!parse_rule_string("xclass", val, ln, rule->xclass, error))
-				return 0;
-			has_match = 1;
-		} else if (key_eq(key, klen, "move_to")) {
-			if (!parse_rule_string("move_to", val, ln, rule->move_to, error))
-				return 0;
-			has_action = 1;
-		} else if (key_eq(key, klen, "floating")) {
+		if (key_eq(key, klen, "floating")) {
 			if (val.type != TOML_BOOLEAN)
 				return fail(error, ln, "rule floating must be a boolean (true or false)");
 			rule->floating = val.u.boolean ? 1 : 0;
@@ -168,16 +110,32 @@ parse_rule(toml_datum_t elem, int fallback_line, struct placement_rule *rule,
 						"rule tags value %lld out of range; expected an integer mask from 1 to %d",
 						(long long)val.u.int64, RULE_TAGS_MAX);
 			rule->tags = (uint32_t)val.u.int64;
+			rule_line = ln; /* Report the mask field if TAGCOUNT rejects it. */
 			has_action = 1;
-		} else if (klen == 0) {
-			return fail(error, ln,
-					"unknown empty rule key; allowed keys are app_id, title, role, output, xclass, floating, tags, move_to");
 		} else {
-			char shown[40];
-			config_format_text(key, klen, shown, sizeof(shown));
-			return fail(error, ln,
-					"unknown rule key '%s'; allowed keys are app_id, title, role, output, xclass, floating, tags, move_to",
-					shown);
+			const struct { const char *name; char *dst; } fields[] = {
+				{ "app_id", rule->app_id }, { "title", rule->title },
+				{ "role", rule->role }, { "output", rule->output },
+				{ "xclass", rule->xclass }, { "move_to", rule->move_to },
+				{ NULL, NULL }
+			};
+			size_t i;
+
+			for (i = 0; fields[i].name; i++)
+				if (key_eq(key, klen, fields[i].name))
+					break;
+			if (!fields[i].name) {
+				char shown[40];
+				config_format_text(key, klen, shown, sizeof(shown));
+				return fail(error, ln, "unknown rule key '%s'; use app_id, title, role, "
+						"output, xclass, floating, tags or move_to", shown);
+			}
+			if (!parse_rule_string(fields[i].name, val, ln, fields[i].dst, error))
+				return 0;
+			if (fields[i].dst == rule->move_to)
+				has_action = 1;
+			else
+				has_match = 1;
 		}
 	}
 
@@ -210,7 +168,7 @@ config_rules_parse(const struct toml_datum_t *array, struct config_rules *out,
 	if (array->u.arr.size > CONFIG_RULES_MAX) {
 		int ln = array->u.arr.elem[CONFIG_RULES_MAX].lineno;
 		return fail(error, ln > 0 ? ln : fallback_line,
-				"rules exceeds %d entries; remove extra [[rules]] entries",
+				"rules exceed %d entries; remove extra [[rules]] entries",
 				CONFIG_RULES_MAX);
 	}
 

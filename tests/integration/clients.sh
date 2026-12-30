@@ -33,7 +33,21 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-export XDG_RUNTIME_DIR="$dir"
+export XDG_RUNTIME_DIR="$dir" XDG_CONFIG_HOME="$dir/config"
+if [ "$1" = x11 ]; then
+	mkdir -p "$XDG_CONFIG_HOME/dwl"
+	cat >"$XDG_CONFIG_HOME/dwl/config.toml" <<'RULES'
+[[rules]]
+xclass = "DwlRuleProbe"
+role = "editor"
+floating = true
+tags = 3
+[[rules]]
+app_id = "DwlRuleProbe"
+tags = 7
+RULES
+	"${CC:-cc}" -Wall -Wextra -o "$dir/rule-client" "$(dirname "$0")/rule-client.c" -lxcb
+fi
 export WLR_BACKENDS="$backend" WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_WL_OUTPUTS=1
 if [ "$backend" = wayland ]; then export WAYLAND_DISPLAY="$parent"; fi
 "$binary" -s 'cd "$XDG_RUNTIME_DIR" || exit 1
@@ -58,6 +72,13 @@ if [ "$1" = x11 ]; then
 	DISPLAY=$(cat "$dir/display")
 	export DISPLAY
 	[ -n "$DISPLAY" ]
+	# Keep the client alive until the same status record shows both actions.
+	timeout 6 sh -c 'until grep -q " tags 3 1 3 " "$XDG_RUNTIME_DIR/status"; do sleep .05; done' \
+		| timeout 8 "$dir/rule-client"
+	awk '$2=="appid" { probe=($3=="DwlRuleProbe") }
+		$2=="floating" { floating=$3 }
+		$2=="tags" && probe && floating==1 && $5==3 { found=1 }
+		END { exit !found }' "$dir/status"
 	timeout 8 xmessage -title L0-X11 -timeout 1 L0
 	title=L0-X11
 else

@@ -330,7 +330,6 @@ typedef struct {
 /* function declarations */
 static void applybounds(Client *c, struct wlr_box *bbox);
 static void applygeom(Client *c);
-static void applyrules(Client *c);
 static void arrange(Monitor *m);
 static void arrangelayer(Monitor *m, struct wl_list *list,
 		struct wlr_box *usable_area, int exclusive);
@@ -636,6 +635,7 @@ typedef struct {
 	enum binding_action action;
 } Shortcut;
 
+static struct config_rules placement_rules;
 static Shortcut shortcuts[CONFIG_BINDINGS_MAX];
 static size_t shortcut_count;
 static uint64_t binding_generation;
@@ -869,15 +869,44 @@ swallow(Client *c, Monitor *m)
 	return term->tags;
 }
 
-void
-applyrules(Client *c)
+/* Match actual metadata, never the display fallback for an absent field. */
+static struct rule_context
+rulecontext(Client *c)
 {
-	/* rule matching */
-	const char *appid, *title;
-	uint32_t newtags = 0;
+	struct rule_context ctx = { .output = selmon ? selmon->wlr_output->name : NULL };
+
+#ifdef XWAYLAND
+	if (client_is_x11(c)) {
+		ctx.title = c->surface.xwayland->title;
+		ctx.xclass = c->surface.xwayland->class;
+		ctx.role = c->surface.xwayland->role;
+		return ctx;
+	}
+#endif
+	ctx.title = c->surface.xdg->toplevel->title;
+	ctx.app_id = c->surface.xdg->toplevel->app_id;
+	ctx.role = "toplevel";
+	return ctx;
+}
+
+/* Resolved twice for XDG clients. The initial configure must not commit
+ * placement before the client has supplied its final mapping metadata. */
+typedef struct {
+	Monitor *mon;
+	uint32_t tags;
+	int floating;
+} Placement;
+
+static Placement
+placement(Client *c)
+{
+	struct rule_context ctx = rulecontext(c);
+	const char *appid, *title, *destination = NULL;
+	size_t j;
+	Placement result = { .mon = selmon };
 	int i;
 	const Rule *r;
-	Monitor *mon = selmon, *m;
+	Monitor *m;
 
 	appid = client_get_appid(c);
 	title = client_get_title(c);
@@ -885,20 +914,39 @@ applyrules(Client *c)
 	for (r = rules; r < END(rules); r++) {
 		if ((!r->title || strstr(title, r->title))
 				&& (!r->id || strstr(appid, r->id))) {
-			c->isfloating = r->isfloating;
-			newtags |= r->tags;
+			result.floating = r->isfloating;
+			result.tags |= r->tags;
 			i = 0;
 			wl_list_for_each(m, &mons, link) {
 				if (r->monitor == i++)
-					mon = m;
+					result.mon = m;
 			}
 		}
 	}
 
-	c->isfloating |= client_is_float_type(c);
-	if (!newtags)
-		newtags = swallow(c, mon);
-	setmon(c, mon, newtags);
+	/* Match the original output even if an earlier rule redirects placement. */
+	for (j = 0; j < placement_rules.count; j++) {
+		const struct placement_rule *rule = &placement_rules.items[j];
+
+		if (!rule_matches(rule, &ctx))
+			continue;
+		if (rule->move_to[0])
+			destination = rule->move_to;
+		if (rule->tags)
+			result.tags = rule->tags;
+		if (rule->floating >= 0)
+			result.floating = rule->floating;
+	}
+	if (destination) {
+		wl_list_for_each(m, &mons, link) {
+			if (m->wlr_output->enabled && !strcmp(m->wlr_output->name, destination)) {
+				result.mon = m;
+				break;
+			}
+		}
+	}
+	result.floating |= client_is_float_type(c);
+	return result;
 }
 
 void
@@ -1539,17 +1587,10 @@ commitnotify(struct wl_listener *listener, void *data)
 	Client *c = wl_container_of(listener, c, commit);
 
 	if (c->surface.xdg->initial_commit) {
-		/*
-		 * Get the monitor this client will be rendered on
-		 * Note that if the user set a rule in which the client is placed on
-		 * a different monitor based on its title, this will likely select
-		 * a wrong monitor.
-		 */
-		applyrules(c);
-		if (c->mon) {
-			client_set_scale(client_surface(c), c->mon->wlr_output->scale);
-		}
-		setmon(c, NULL, 0); /* Make sure to reapply rules in mapnotify() */
+		Placement initial = placement(c);
+
+		if (initial.mon)
+			client_set_scale(client_surface(c), initial.mon->wlr_output->scale);
 
 		wlr_xdg_toplevel_set_wm_capabilities(c->surface.xdg->toplevel,
 				WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
@@ -1558,7 +1599,7 @@ commitnotify(struct wl_listener *listener, void *data)
 		if (c->decoration)
 			requestdecorationmode(&c->set_decoration_mode, c->decoration);
 		wlr_xdg_toplevel_set_size(c->surface.xdg->toplevel, 0, 0);
-		if (!c->isfloating)
+		if (!initial.floating)
 			client_set_tiled(c, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT |
 					WLR_EDGE_RIGHT);
 		return;
@@ -2392,10 +2433,19 @@ applyconfig(const struct runtime_config *next, struct config_error *error, int s
 	const struct binding_chord *chord;
 	size_t i;
 	Monitor *m;
+	int rules_changed = !rules_equal(&placement_rules, &next->rules);
 	int keys_changed = shortcut_count != next->bindings.count;
 	int gaps_changed = gaps.inner != next->gaps.inner || gaps.outer != next->gaps.outer
 			|| gaps.smart != next->gaps.smart;
 
+	for (i = 0; i < next->rules.count; i++) {
+		if (next->rules.items[i].tags & ~TAGMASK) {
+			error->line = next->rules.items[i].line;
+			snprintf(error->message, sizeof(error->message),
+					"rules[%zu].tags exceeds configured tag mask; use 1..%u", i + 1, TAGMASK);
+			return ActionInvalidTarget;
+		}
+	}
 	for (i = 0; i < next->bindings.count; i++) {
 		chord = &next->bindings.items[i].chord;
 		prepared[i].mod = ((chord->mods & BIND_ALT) ? WLR_MODIFIER_ALT : 0)
@@ -2412,7 +2462,7 @@ applyconfig(const struct runtime_config *next, struct config_error *error, int s
 		if (!old || old->action != prepared[i].action)
 			keys_changed = 1;
 	}
-	if (!keys_changed && !gaps_changed)
+	if (!keys_changed && !gaps_changed && !rules_changed)
 		return ActionUnchanged;
 
 	if (keys_changed) {
@@ -2420,6 +2470,8 @@ applyconfig(const struct runtime_config *next, struct config_error *error, int s
 		memcpy(shortcuts, prepared, shortcut_count * sizeof(*shortcuts));
 		binding_generation++;
 	}
+	if (rules_changed)
+		placement_rules = next->rules;
 	gaps = next->gaps;
 	if (!startup) {
 		if (gaps_changed) {
@@ -3021,7 +3073,12 @@ mapnotify(struct wl_listener *listener, void *data)
 			centerscratch(c, selmon);
 		setmon(c, selmon, 0);
 	} else {
-		applyrules(c);
+		Placement initial = placement(c);
+
+		c->isfloating = initial.floating;
+		if (!initial.tags)
+			initial.tags = swallow(c, initial.mon);
+		setmon(c, initial.mon, initial.tags);
 		if (!client_is_x11(c) && c->surface.xdg->toplevel->requested.maximized)
 			setmaximized(c, 1);
 	}

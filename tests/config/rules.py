@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Headless integration test for runtime window placement rules."""
-import json, os, subprocess as sp, sys, tempfile, time
+import json
+import os
 from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
 
 STARTUP_CONFIG = (
     '[[rules]]\napp_id = "rule-box"\nrole = "toplevel"\noutput = "HEADLESS-1"\nfloating = true\ntags = 2\n'
@@ -54,10 +59,11 @@ def exercise(server, sock_path, config_path, ctl_bin, ctl_env, children):
     ctl = lambda *args, **kw: run_ctl(ctl_bin, ctl_env, *args, **kw)
     wait_for(sock_path.is_socket, server, "control socket")
     assert (sock_path.stat().st_mode & 0o777) == 0o600
-    wait_for(lambda: not ctl("outputs")["pending"] and len(ctl("outputs")["outputs"]) == 1,
+    count = int(ctl_env["WLR_HEADLESS_OUTPUTS"])
+    wait_for(lambda: not ctl("outputs")["pending"] and len(ctl("outputs")["outputs"]) == count,
              server, "initial output")
-    out = ctl("outputs")["outputs"][0]
-    assert out["enabled"] and out["name"] == "HEADLESS-1", out
+    outputs = ctl("outputs")["outputs"]
+    out = next(m for m in outputs if m["selected"])
 
     def settled_clients():
         data = ctl("clients")
@@ -82,6 +88,18 @@ def exercise(server, sock_path, config_path, ctl_bin, ctl_env, children):
                      and all(c["id"] != client["id"] for c in cs), server, f"close {app_id}/{title}")
         return client
 
+    if count == 2:
+        dest = next(m for m in outputs if not m["selected"])
+        config_path.write_text(
+            f'[[rules]]\napp_id="placed"\nmove_to="{dest["name"]}"\n'
+            f'[[rules]]\napp_id="placed"\noutput="{out["name"]}"\ntags=3\n'
+            '[[rules]]\napp_id="fallback"\nmove_to="missing-output"\n',
+            encoding="utf-8")
+        assert ctl("reload")["changed"]
+        assert spawn_check("fallback", "missing", False, 1)["output"] == out["id"]
+        assert spawn_check("placed", "redirect", False, 3)["output"] == dest["id"]
+        return
+
     # Startup matching on app_id, title, role, output, mismatch, ordered overrides and compiled rule.
     kept = spawn_check("my-rule-box", "plain", floating=True, tags=2, keep=True)
     spawn_check("my-rule-box", "has-override-title", floating=False, tags=4)
@@ -96,10 +114,16 @@ def exercise(server, sock_path, config_path, ctl_bin, ctl_env, children):
     assert live is not None and live["floating"] is True and live["tags"] == 2, live
     spawn_check("my-rule-box", "after-reload", floating=False, tags=8)
 
+    config_path.write_text("\n" + config_path.read_text(encoding="utf-8"), encoding="utf-8")
+    assert not ctl("reload")["changed"]
+    before = ctl("config", "show"), ctl("bindings")
     # Invalid reloads (schema error and tag bits beyond TAGCOUNT) preserve active rules.
     for invalid in ('[[rules]]\napp_id = "rule-box"\n', '[[rules]]\napp_id = "rule-box"\ntags = 512\n'):
-        config_path.write_text(invalid, encoding="utf-8")
-        ctl("reload", error="config")
+        config_path.write_text('[gaps]\nouter=32\n[bindings]\n"Alt+j"="previous"\n' + invalid, encoding="utf-8")
+        error = ctl("reload", error="config")
+        if "512" in invalid:
+            assert error["line"] == 7 and "tags" in error["message"], error
+        assert before == (ctl("config", "show"), ctl("bindings"))
     spawn_check("my-rule-box", "after-invalid", floating=False, tags=8)
 
     # Omission restores compiled placement behavior without re-placing existing clients.
@@ -111,7 +135,7 @@ def exercise(server, sock_path, config_path, ctl_bin, ctl_env, children):
     spawn_check("Gimp_EXAMPLE", "compiled-gimp", floating=True, tags=1)
 
 
-def main():
+def run_session(count):
     if len(sys.argv) != 3:
         sys.stderr.write(f"Usage: {sys.argv[0]} <dwl> <dwlctl>\n")
         sys.exit(2)
@@ -126,7 +150,7 @@ def main():
         server_env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": work,
             "XDG_RUNTIME_DIR": work, "XDG_CONFIG_HOME": str(root / "config"),
-            "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_HEADLESS_OUTPUTS": "1",
+            "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_HEADLESS_OUTPUTS": str(count),
         }
         server_env.update({k: os.environ[k] for k in
                            ("ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS", "LD_LIBRARY_PATH") if k in os.environ})
@@ -147,8 +171,10 @@ def main():
                     if log := stderr_path.read_text("utf-8", errors="replace").strip():
                         sys.stderr.write(f"--- dwl stderr ---\n{log}\n")
         assert server.returncode == 0 and not sock_path.exists()
-        print("PASS runtime placement rules startup, override, reload, rollback and omission")
+
 
 
 if __name__ == "__main__":
-    main()
+    run_session(1)
+    run_session(2)
+    print("PASS runtime placement rules, overrides, reload, rollback, omission and output routing")

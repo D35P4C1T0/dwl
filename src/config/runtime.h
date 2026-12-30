@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include "bindings.h"
+#include "rules.h"
 
 #define CONFIG_MAX_BYTES (256 * 1024)
 #define CONFIG_PATH_MAX 4096
@@ -15,6 +16,7 @@ struct gap_config {
 struct runtime_config {
 	struct gap_config gaps;
 	struct config_bindings bindings;
+	struct config_rules rules;
 };
 
 struct config_error {
