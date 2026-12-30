@@ -54,7 +54,7 @@ def write_gaps(gaps):
 
 
 def expected_config(gaps):
-    return {"ok": True, "watching": True, "gaps": gaps}
+    return {"ok": True, "watching": True, "gaps": gaps, "device_profiles": 0, "devices": []}
 
 
 def press(*keys):

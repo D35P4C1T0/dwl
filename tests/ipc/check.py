@@ -76,7 +76,8 @@ def exercise():
         caps = ctl("capabilities")
         assert caps["version"] == 1 and "config show" in caps["queries"]
         assert ctl("config", "show") == {
-            "ok": True, "watching": False, "gaps": {"inner": 6, "outer": 8, "smart": True}
+            "ok": True, "watching": False, "device_profiles": 0, "devices": [],
+            "gaps": {"inner": 6, "outer": 8, "smart": True}
         }
         assert {"focus", "swap", "view", "toggleview", "previous", "reload"} <= set(caps["actions"])
         assert {"layout", "gaps", "resize", "floating", "fullscreen", "batch"} <= set(caps["actions"])
