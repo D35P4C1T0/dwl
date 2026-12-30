@@ -227,6 +227,17 @@ def exercise(server, sock_path, ctl_bin, ctl_env):
         entry = assert_tags(1, 1)
         assert entry["gaps_enabled"] is True and entry["layout"] == "[]=", entry
 
+        # Only the previous layout changes. It must still be committed and observable.
+        assert ctl("batch", "layout", output_id, "monocle", "layout", output_id, "tile")["changed"]
+        assert recv_json(sub) == STATE_EVENT
+        assert assert_tags(1, 1)["layout"] == "[]="
+        assert ctl("layout", output_id, "previous")["changed"]
+        assert recv_json(sub) == STATE_EVENT
+        assert assert_tags(1, 1)["layout"] == "[M]"
+        assert ctl("layout", output_id, "previous")["changed"]
+        assert recv_json(sub) == STATE_EVENT
+        assert assert_tags(1, 1)["layout"] == "[]="
+
         # Repeated values and invalid targets must not publish state.
         assert ctl("gaps", output_id, "off")["changed"]
         assert recv_json(sub) == STATE_EVENT

@@ -128,6 +128,7 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	Client *c;
 	Monitor *m;
 	ActionResult result;
+	size_t failed = 0;
 	int first = 1;
 	int view_action = request->op == IPC_VIEW || request->op == IPC_TOGGLEVIEW
 			|| request->op == IPC_PREVIOUS;
@@ -137,7 +138,7 @@ controlrequest(const struct ipc_request *request, struct json *j)
 		json_printf(j, "{\"ok\":true,\"version\":1,\"queries\":[\"clients\",\"outputs\","
 				"\"tags\",\"bindings\",\"capabilities\",\"config show\"],"
 				"\"actions\":[\"focus\",\"swap\",\"view\",\"toggleview\",\"previous\",\"reload\","
-				"\"layout\",\"gaps\",\"floating\",\"fullscreen\",\"resize\"],\"events\":[\"state\"]}");
+				"\"layout\",\"gaps\",\"floating\",\"fullscreen\",\"resize\",\"batch\"],\"events\":[\"state\"]}");
 		return 0;
 	}
 	if (locked) {
@@ -158,18 +159,23 @@ controlrequest(const struct ipc_request *request, struct json *j)
 	if (request->op == IPC_SUBSCRIBE)
 		return 1;
 	if (request->op == IPC_SWAP || request->op == IPC_FOCUS || view_action
-			|| request->op == IPC_SETTING) {
-		if (request->op == IPC_SETTING)
+			|| request->op == IPC_SETTING || request->op == IPC_BATCH) {
+		if (request->op == IPC_BATCH)
+			result = dispatchsettings(request->batch, request->count, &failed);
+		else if (request->op == IPC_SETTING)
 			result = dispatchsetting((SettingAction){ request->kind, request->id, request->value });
 		else if (view_action)
 			result = controlview(request);
 		else
 			result = dispatchdirection((DirectionAction){
 				request->op == IPC_SWAP ? ActionSwap : ActionFocus, request->id, request->direction });
-		if (result == ActionBlocked || result == ActionInvalidTarget)
-			json_printf(j, "{\"ok\":false,\"error\":\"%s\"}",
+		if (result == ActionBlocked || result == ActionInvalidTarget) {
+			json_printf(j, "{\"ok\":false,\"error\":\"%s\"",
 					result == ActionBlocked ? "blocked" : "invalid_target");
-		else
+			if (failed)
+				json_printf(j, ",\"failed\":%zu", failed);
+			json_printf(j, "}");
+		} else
 			json_printf(j, "{\"ok\":true,\"changed\":%s}", result == ActionChanged ? "true" : "false");
 		return 0;
 	}

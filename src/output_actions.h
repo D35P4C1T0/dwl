@@ -26,28 +26,21 @@ findlayout(SettingValue value)
 }
 
 static ActionResult
-applylayout(const Layout *next)
+stagelayout(TagProfile *p, const Layout *next)
 {
-	TagProfile *p;
-	const Layout *cur;
+	const Layout *cur = p->lt[p->sellt];
 
-	if (!selmon || !selmon->wlr_output->enabled)
-		return ActionInvalidTarget;
-	p = profile(selmon);
-	cur = p->lt[p->sellt];
 	if (!next)
 		next = p->lt[p->sellt ^ 1];
 	if (!next || next == cur)
 		return ActionUnchanged;
 	p->sellt ^= 1;
 	p->lt[p->sellt] = next;
-	arrange(selmon);
-	printstatus();
 	return ActionChanged;
 }
 
 static ActionResult
-dispatchoutput(SettingAction a)
+stageoutput(TagProfile *p, SettingAction a)
 {
 	if (!a.id || !selmon || !selmon->wlr_output->enabled || selmon->id != a.id)
 		return ActionInvalidTarget;
@@ -56,16 +49,15 @@ dispatchoutput(SettingAction a)
 		const Layout *next;
 
 		if (a.value == ValuePrevious)
-			return applylayout(NULL);
+			return stagelayout(p, NULL);
 		if (a.value != ValueTile && a.value != ValueMonocle
 				&& a.value != ValueFloating && a.value != ValueCentered)
 			return ActionInvalidTarget;
 		next = findlayout(a.value);
-		return next ? applylayout(next) : ActionBlocked;
+		return next ? stagelayout(p, next) : ActionBlocked;
 	}
 
 	if (a.kind == SettingGaps) {
-		TagProfile *p = profile(selmon);
 		int cur = p->gaps_disabled ? 1 : 0;
 		int disabled;
 
@@ -80,8 +72,6 @@ dispatchoutput(SettingAction a)
 		if (disabled == cur)
 			return ActionUnchanged;
 		p->gaps_disabled = disabled;
-		arrange(selmon);
-		schedulestatus();
 		return ActionChanged;
 	}
 

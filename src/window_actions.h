@@ -2,37 +2,32 @@
 #ifndef DWL_WINDOW_ACTIONS_H
 #define DWL_WINDOW_ACTIONS_H
 
+/* Owned by the current dispatch only. No live client mutations during validation. */
+typedef struct {
+	TagProfile profile;
+	int floating, fullscreen, weight;
+} Settings;
+
 static ActionResult
-applyresizestep(Client *c, const ResizeStep *step)
+stageresize(Settings *s, const ResizeStep *step)
 {
-	Monitor *m = c ? c->mon : NULL;
-	TagProfile *p;
-	struct resize_state cur, next;
+	const Layout *lt = s->profile.lt[s->profile.sellt];
+	struct resize_state cur = { s->profile.mfact, s->weight }, next;
 
-	if (!m || !step || !m->wlr_output->enabled)
-		return ActionInvalidTarget;
-	if (c->isfullscreen || c->isfloating
-			|| (layout(m)->arrange != tile && layout(m)->arrange != centeredmaster))
+	if (s->fullscreen || s->floating || (lt->arrange != tile && lt->arrange != centeredmaster))
 		return ActionBlocked;
-
-	p = profile(m);
-	cur = (struct resize_state){ p->mfact, c->weight };
 	next = resize_step(cur, step->horizontal, step->vertical, step->fine);
 	if (next.ratio == cur.ratio && next.weight == cur.weight)
 		return ActionUnchanged;
-
-	p->mfact = next.ratio;
-	c->weight = next.weight;
-	layout(m)->arrange(m);
-	transactionschedule();
+	s->profile.mfact = next.ratio;
+	s->weight = next.weight;
 	return ActionChanged;
 }
 
 static ActionResult
-dispatchwindow(SettingAction a)
+stagewindow(Settings *s, Client *c, SettingAction a)
 {
-	Client *c = focused_client;
-	ResizeStep step = { 0, 0, 0 };
+	ResizeStep step = {0};
 	int want;
 
 	switch (a.kind) {
@@ -64,22 +59,22 @@ dispatchwindow(SettingAction a)
 		return ActionBlocked;
 
 	if (a.kind == SettingResize)
-		return applyresizestep(c, &step);
+		return stageresize(s, &step);
 
 	if (a.kind == SettingFloating) {
-		if (c->isfullscreen || c->maximized || c->ontop)
+		if (s->fullscreen || c->maximized || c->ontop)
 			return ActionBlocked;
-		want = a.value == ValueToggle ? !c->isfloating : a.value == ValueOn;
-		if ((c->isfloating != 0) == want)
+		want = a.value == ValueToggle ? !s->floating : a.value == ValueOn;
+		if ((s->floating != 0) == want)
 			return ActionUnchanged;
-		setfloating(c, want);
+		s->floating = want;
 		return ActionChanged;
 	}
 
-	want = a.value == ValueToggle ? !c->isfullscreen : a.value == ValueOn;
-	if ((c->isfullscreen != 0) == want)
+	want = a.value == ValueToggle ? !s->fullscreen : a.value == ValueOn;
+	if ((s->fullscreen != 0) == want)
 		return ActionUnchanged;
-	setfullscreen(c, want);
+	s->fullscreen = want;
 	return ActionChanged;
 }
 

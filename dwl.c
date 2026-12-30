@@ -2478,21 +2478,71 @@ pollconfig(void *data)
 #include "src/output_actions.h"
 #include "src/window_actions.h"
 
+/* A batch cannot change focus or the selected profile. Resolve both once,
+ * validate in order against a private copy, then arrange only the final state. */
+static ActionResult
+dispatchsettings(const SettingAction *actions, size_t count, size_t *failed)
+{
+	Client *c = focused_client;
+	TagProfile *p;
+	Settings next = {0};
+	ActionResult result;
+	size_t i;
+	int layout_changed, floating_changed, fullscreen_changed, weight_changed;
+
+	*failed = 1;
+	if (controlblocked())
+		return ActionBlocked;
+	if (!count || count > IPC_BATCH_MAX || !selmon || !selmon->wlr_output->enabled)
+		return ActionInvalidTarget;
+	p = profile(selmon);
+	next.profile = *p;
+	if (c) {
+		next.floating = c->isfloating;
+		next.fullscreen = c->isfullscreen;
+		next.weight = c->weight;
+	}
+	for (i = 0; i < count; i++) {
+		SettingAction a = actions[i];
+		result = a.kind == SettingLayout || a.kind == SettingGaps
+				? stageoutput(&next.profile, a) : stagewindow(&next, c, a);
+		if (result == ActionInvalidTarget || result == ActionBlocked) {
+			*failed = i + 1;
+			return result;
+		}
+	}
+
+	/* Both slots matter, even if the visible layout stayed the same. */
+	layout_changed = p->lt[p->sellt] != next.profile.lt[next.profile.sellt]
+			|| p->lt[p->sellt ^ 1] != next.profile.lt[next.profile.sellt ^ 1];
+	floating_changed = c && c->isfloating != next.floating;
+	fullscreen_changed = c && c->isfullscreen != next.fullscreen;
+	weight_changed = c && c->weight != next.weight;
+	if (!layout_changed && !floating_changed && !fullscreen_changed && !weight_changed
+			&& p->mfact == next.profile.mfact && p->gaps_disabled == next.profile.gaps_disabled)
+		return ActionUnchanged;
+
+	*p = next.profile;
+	if (weight_changed)
+		c->weight = next.weight;
+	if (floating_changed)
+		c->isfloating = next.floating;
+	if (fullscreen_changed) {
+		/* The fullscreen setter also arranges and publishes status. */
+		setfullscreen(c, next.fullscreen);
+	} else {
+		arrange(selmon);
+		if (layout_changed || floating_changed)
+			printstatus();
+	}
+	return ActionChanged;
+}
+
 static ActionResult
 dispatchsetting(SettingAction action)
 {
-	if (controlblocked())
-		return ActionBlocked;
-	switch (action.kind) {
-	case SettingLayout:
-	case SettingGaps:
-		return dispatchoutput(action);
-	case SettingFloating:
-	case SettingFullscreen:
-	case SettingResize:
-		return dispatchwindow(action);
-	}
-	return ActionInvalidTarget;
+	size_t failed;
+	return dispatchsettings(&action, 1, &failed);
 }
 
 #include "src/ipc/queries.h"
@@ -3724,8 +3774,11 @@ void
 setlayout(const Arg *arg)
 {
 	/* Local configurations can also supply custom layout callbacks. */
-	if (!controlblocked())
-		applylayout(arg ? arg->v : NULL);
+	if (!controlblocked() && selmon && selmon->wlr_output->enabled
+			&& stagelayout(profile(selmon), arg ? arg->v : NULL) == ActionChanged) {
+		arrange(selmon);
+		printstatus();
+	}
 }
 
 /* arg > 1.0 will set mfact absolutely */
@@ -4314,17 +4367,26 @@ resizemode(const Arg *arg)
 void
 resizearrow(const Arg *arg)
 {
-	const ResizeStep *step = arg->v;
 	Client *c = geometrytarget();
+	Settings next = {0};
 	ActionResult result;
 
-	if (!windowaction(c) || c->id != resize_owner) {
+	if (!windowaction(c) || c->id != resize_owner || !selmon->wlr_output->enabled) {
 		endresize();
 		return;
 	}
-	result = applyresizestep(c, step);
-	if (result == ActionBlocked || result == ActionInvalidTarget)
+	next.profile = *profile(selmon);
+	next.weight = c->weight;
+	next.floating = c->isfloating;
+	result = stageresize(&next, arg->v);
+	if (result == ActionBlocked) {
 		endresize();
+	} else if (result == ActionChanged) {
+		profile(selmon)->mfact = next.profile.mfact;
+		c->weight = next.weight;
+		layout(selmon)->arrange(selmon);
+		transactionschedule();
+	}
 }
 
 void

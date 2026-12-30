@@ -132,6 +132,9 @@ def exercise():
     denied(f"view {output} 2".encode(), "blocked")
     denied(f"toggleview {output} 2".encode(), "blocked")
     denied(f"previous {output}".encode(), "blocked")
+    batch = f"batch gaps {output} off layout {output} centered".encode()
+    check(query(batch) == {"ok": False, "error": "blocked", "failed": 1},
+          "batch accepted under exclusive overlay")
     denied(b"reload", "blocked")
     denied(f"layout {output} monocle".encode(), "blocked")
     denied(f"gaps {output} off".encode(), "blocked")
@@ -157,6 +160,7 @@ def exercise():
     denied(f"view {output} 2".encode(), "locked")
     denied(f"toggleview {output} 2".encode(), "locked")
     denied(f"previous {output}".encode(), "locked")
+    denied(batch, "locked")
     denied(b"reload", "locked")
     denied(f"layout {output} monocle".encode(), "locked")
     denied(f"gaps {output} off".encode(), "locked")
