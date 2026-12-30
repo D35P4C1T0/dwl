@@ -34,3 +34,11 @@ Same dependencies already required to build `dwl`:
 ```
 
 Run `make check-input` to test both sequences with the default nine-tag bindings.
+
+## Backend device profiles
+
+`make check-input` also builds `keyboards.c` against the compositor in
+a temporary directory. It uses an in-process Wayland display and synthetic
+wlroots keyboards, with the US and German layouts from xkeyboard-config.
+A deliberately unavailable layout exercises rollback. The separate
+`make check-unit` target runs `test_profiles.c` with fake libinput devices.

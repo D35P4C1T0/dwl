@@ -10,7 +10,7 @@ primarily in terms of functionality, and secondarily in terms of
 philosophy. Like [dwm], dwl is:
 
 - Easy to understand, hack on, and extend with patches
-- Compiled defaults in `config.h` and runtime gaps, shortcuts and window rules in TOML
+- Compiled defaults in `config.h` and runtime gaps, shortcuts, window rules and input profiles in TOML
 - Tied to as few external dependencies as possible
 
 ## Getting Started:
@@ -295,7 +295,7 @@ dwl logs a warning and continues without IPC.
 
 ## Configuration
 
-To change gaps, shortcuts, window placement or borders without restarting dwl, edit
+To change gaps, shortcuts, window rules or input profiles without restarting dwl, edit
 `$XDG_CONFIG_HOME/dwl/config.toml`. When `XDG_CONFIG_HOME` is unset,
 empty or relative, use `$HOME/.config/dwl/config.toml`.
 
@@ -403,6 +403,48 @@ A null winner means no TOML override. The placement flags `forced_float`
 and `missing_output` explain window-type constraints and unavailable
 destinations. Inspection requires an unlocked session and a live ID.
 
+### Keyboard and pointer profiles
+
+Run `dwlctl config show` and copy a name from `devices`. Each entry
+shows a keyboard or libinput pointer, its name and the matching profile
+(`null` for compiled defaults). The `device_profiles` count includes
+profiles for devices that are currently unplugged.
+
+```toml
+[[devices]]
+name = "*"
+repeat_rate = 30
+repeat_delay = 400
+
+[[devices]]
+name = "External Keyboard"
+layout = "de"
+repeat_rate = 0
+
+[[devices]]
+name = "Example Touchpad"
+tap = true
+natural_scroll = true
+left_handed = false
+```
+
+Use up to 16 unique names, each 1–127 UTF-8 bytes without ASCII control
+characters. Matching is exact and case-sensitive. An exact match selects
+the entire profile ahead of `"*"` in any order. Omitted fields use
+compiled defaults. In this example the external keyboard uses German
+keys and disables repeat. Other keyboards repeat at 30 Hz after 400 ms.
+
+Each profile needs at least one setting. Use a single XKB layout name
+such as `us` or `de`, a repeat rate of 0–100 Hz and a delay of 0–5000 ms.
+Pointer settings are booleans. Unsupported capabilities are skipped and
+libinput setter failures are logged. Protocol-created virtual keyboards
+keep their own keymaps.
+
+Profiles apply on connection and reload. The offline checker validates
+syntax and ranges. At startup and reload, dwl also compiles every named
+layout, even for unplugged devices. An unavailable layout rejects the
+whole configuration.
+
 ### Checking and reloading
 
 Run `dwlctl config check` to validate the file offline. You can also check
@@ -419,7 +461,8 @@ exclusive keyboard input, grabs and interactive resizing. Invalid or missing
 files leave the last settings in place. Correcting or recreating the file
 resumes automatic updates.
 
-Gaps, shortcuts and window rules load together. A failed reload preserves all three.
+Gaps, shortcuts, window rules and device profiles load together.
+A validation failure preserves all active settings.
 Each load starts from compiled defaults, so removing an override restores
 the original shortcut. The file must be a regular UTF-8
 file of at most 256 KiB. At startup a missing or invalid file leaves the

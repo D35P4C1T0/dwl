@@ -109,6 +109,28 @@ Colors follow current window metadata and the current connector.
 Each color falls back to its compiled default when no rule supplies it.
 Urgency and resize highlights take priority.
 .Pp
+Use up to 16
+.Li [[devices]]
+tables to configure backend keyboards and libinput pointers.
+For example,
+.Bd -literal -offset indent
+[[devices]]
+name = "*"
+layout = "us"
+repeat_rate = 30
+repeat_delay = 400
+.Ed
+.Pp
+Each table requires a unique name and at least one setting.
+An exact case-sensitive name selects a complete profile ahead of "*".
+Omitted settings use compiled defaults.
+Use one XKB layout name, repeat_rate from 0 to 100 Hz
+(zero disables repeat), and repeat_delay from 0 to 5000 milliseconds.
+The pointer settings tap, natural_scroll and left_handed take booleans.
+Unsupported capabilities are skipped.
+Profiles apply on connection and reload.
+The compositor checks layout availability at startup and reload.
+.Pp
 Run
 .Cm dwlctl config check
 to validate the file and
@@ -123,7 +145,8 @@ samples 250 milliseconds apart.
 By default, reloads are manual.
 Run
 .Cm dwlctl config show
-to read the active global gap settings and watch status.
+to read global gap settings, watch status, the profile count and
+connected device names with their matching profiles.
 .Pp
 The default key bindings are as follows:
 .Bl -tag -width 20n -offset indent -compact

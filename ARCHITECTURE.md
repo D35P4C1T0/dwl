@@ -210,3 +210,21 @@ explicitly because the focus pointer changes during the transition.
 A semantic rule change advances the generation and repaints managed
 clients without replaying placement. Resize and urgency take priority.
 Inspection reports configured overrides even when borders are hidden.
+
+## M2k device profiles
+
+Profiles use unique names with a whole-profile wildcard fallback.
+Equality ignores table order and diagnostic lines. The compositor
+precompiles all requested XKB layouts before publishing a changed
+configuration. It retains keymap references for hotplug. A failed
+compile releases the candidate maps and preserves the active set.
+After validation, libinput settings are best effort on supported devices.
+
+Each tracked backend device owns a destroy listener. Keyboards sharing
+a layout identifier and repeat settings share a wlroots keyboard group.
+The compiled group stays available for fallback. Regrouping disarms
+the old repeat timer and empty custom groups are destroyed. A keyboard
+unplug updates the seat capabilities and selects a surviving group if
+needed. Physical groups participate in input method grabs. Virtual
+keyboards keep separate groups outside profile matching. The unlocked
+config query serializes names and selected profiles without device pointers.

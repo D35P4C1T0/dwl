@@ -357,3 +357,26 @@ The staged install passed the style test and uninstall. Window, pointer
 and two-output scratchpad tests passed. Additional two-output assertions
 for missing destinations and destination-specific colors passed separately
 on native and ASan/UBSan builds. The sanitized pixel test also passed.
+
+## M2k keyboard and pointer profiles
+
+Run `make check-unit check-input check-focus check-ipc`. The unit tests
+exercise the profile grammar, matching and fake libinput capabilities
+and setter failures. The input test creates a private seat and synthetic
+wlroots backend keyboards. It checks US and German symbols, grouping,
+repeat settings, matched names in the config query, rollback, unplug,
+reattachment and removal of profiles. The deliberately missing layout
+produces expected XKB diagnostics. No physical input device is changed.
+
+The headless profile test verifies startup, manual reload, reordering,
+atomic rejection of invalid profiles alongside a gap change and recovery.
+The focus test checks that new clients still receive keyboard focus after
+a short-lived virtual key sender disconnects. The IPC tests compare the
+same swap via keyboard and socket and cover malformed requests and
+subscriber disconnects.
+
+At c67adbb all four matrix lanes passed, including strict leak detection,
+235 device parser checks, 33 pointer checks and 218 CLI checks. A separate
+ASan/UBSan build passed check-input. The staged install passed the profile
+test and uninstall. Pointer, window and two-output scratchpad checks
+passed. The existing compiler warning at util.h:25 remains.
