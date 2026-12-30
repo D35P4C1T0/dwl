@@ -99,6 +99,74 @@ parse_direction(const char *s, size_t len, DwlDirection *out)
 	return 0;
 }
 
+static int
+parse_toggle(const char *s, size_t len, SettingValue *out)
+{
+	if (tok_eq(s, len, "on")) {
+		*out = ValueOn;
+		return 1;
+	}
+	if (tok_eq(s, len, "off")) {
+		*out = ValueOff;
+		return 1;
+	}
+	if (tok_eq(s, len, "toggle")) {
+		*out = ValueToggle;
+		return 1;
+	}
+	return 0;
+}
+
+static int
+parse_layout(const char *s, size_t len, SettingValue *out)
+{
+	if (tok_eq(s, len, "tile")) {
+		*out = ValueTile;
+		return 1;
+	}
+	if (tok_eq(s, len, "monocle")) {
+		*out = ValueMonocle;
+		return 1;
+	}
+	if (tok_eq(s, len, "floating")) {
+		*out = ValueFloating;
+		return 1;
+	}
+	if (tok_eq(s, len, "centered")) {
+		*out = ValueCentered;
+		return 1;
+	}
+	if (tok_eq(s, len, "previous")) {
+		*out = ValuePrevious;
+		return 1;
+	}
+	return 0;
+}
+
+static int
+parse_resize_dir(const char *s, size_t len, SettingValue *out)
+{
+	DwlDirection dir;
+
+	if (!parse_direction(s, len, &dir))
+		return 0;
+	switch (dir) {
+	case DWL_DIR_LEFT:
+		*out = ValueLeft;
+		return 1;
+	case DWL_DIR_RIGHT:
+		*out = ValueRight;
+		return 1;
+	case DWL_DIR_UP:
+		*out = ValueUp;
+		return 1;
+	case DWL_DIR_DOWN:
+		*out = ValueDown;
+		return 1;
+	}
+	return 0;
+}
+
 int
 ipc_parse(const char *data, size_t len, struct ipc_request *out)
 {
@@ -168,6 +236,41 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 			return 0;
 		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
 				|| more || !parse_direction(tok, tok_len, &req.direction))
+			return 0;
+		*out = req;
+		return 1;
+	} else if (tok_eq(tok, tok_len, "layout")
+			|| tok_eq(tok, tok_len, "gaps")
+			|| tok_eq(tok, tok_len, "floating")
+			|| tok_eq(tok, tok_len, "fullscreen")
+			|| tok_eq(tok, tok_len, "resize")) {
+		int ok;
+
+		req.op = IPC_SETTING;
+		if (tok_eq(tok, tok_len, "layout"))
+			req.kind = SettingLayout;
+		else if (tok_eq(tok, tok_len, "gaps"))
+			req.kind = SettingGaps;
+		else if (tok_eq(tok, tok_len, "floating"))
+			req.kind = SettingFloating;
+		else if (tok_eq(tok, tok_len, "fullscreen"))
+			req.kind = SettingFullscreen;
+		else
+			req.kind = SettingResize;
+		if (!more)
+			return 0;
+		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+				|| !more || !parse_positive_u64(tok, tok_len, &req.id))
+			return 0;
+		if (!next_token(data, len, &pos, &tok, &tok_len, &more) || more)
+			return 0;
+		if (req.kind == SettingLayout)
+			ok = parse_layout(tok, tok_len, &req.value);
+		else if (req.kind == SettingResize)
+			ok = parse_resize_dir(tok, tok_len, &req.value);
+		else
+			ok = parse_toggle(tok, tok_len, &req.value);
+		if (!ok)
 			return 0;
 		*out = req;
 		return 1;
