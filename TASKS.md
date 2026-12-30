@@ -369,3 +369,28 @@ and task/B2h. Antigravity 2 runs task/C2h and task/D2h.
 A2h fa5190c landed as c7730c6, B2h f190c39 as 249424f, C2h a52d159
 as 6256249 and D2h bc39f15 as c13da60. L2h integrated staging and
 commit in dd59fc3. All four threads are settled and available for reuse.
+
+## M2i — Runtime window placement rules
+
+Optional TOML `[[rules]]` array of tables in source order. See
+src/config/rules.h. Up to 32 entries. Each requires one or more match
+fields (app_id, title, role, output, xclass) AND one or more actions
+(floating boolean, tags integer mask 1..2147483647, move_to output name).
+All strings 1..127 UTF-8 bytes, no ASCII controls or DEL, strict types.
+Match case-sensitive substrings for app_id/title/xclass, exact role and
+output. Omitted match fields wildcard, missing metadata never satisfies
+a supplied match. Native app_id and role "toplevel", XWayland xclass
+and WM_WINDOW_ROLE. Match output against original selected connector.
+Last matching action per field overrides compiled placement, preserving
+forced float types, transient and scratchpad handling. Missing destination
+keeps original placement. Compositor rejects tag bits beyond TAGCOUNT.
+Rules affect new mappings only, never re-place on reload or title changes.
+
+- **A2i (Active)** Only src/config/match.c and tests/config/test_match.c. Implement rule_matches and rules_equal (ordered semantic equality ignoring line, compare all fields explicitly), pure C. No allocations. Strict unit tests with -Isrc/config, C11 warnings as errors, ASan/UBSan. Lead wires tests.
+- **B2i (Active)** Only src/config/rules.c. Implement config_rules_parse. Accept empty array. Reject unknown keys, types, escaped NUL in keys/values, malformed tables, invalid strings, oversized lists, missing matcher or action. Own copied data and retain table line or first field line for runtime checks. Preserve path, report line and actionable diagnostic, leave out unchanged on failure. Use temporary C harness and vendor parser to test. No global mutable state. Lead provides permanent integration tests.
+- **C2i (Active)** Only tests/ipc/test_ctl.py. Add rules and match to standalone CONFIG_SRCS. Compact offline valid and invalid config check cases for rules, all fields, bounds, types, NUL, masks, mixed sections and diagnostics. Syntax check and verify expected unsupported baseline via private archive with prebuilt dwlctl. Lead runs positive suite.
+- **D2i (Active)** Only tests/config/rules.py (new). Bounded private native headless test using foot, follow tests/config/reload.py conventions. Run python3 tests/config/rules.py ./dwl ./dwlctl. Check startup matching on native app_id, title, role and output, mismatch, ordered overrides, floating and tags, successful rules-only reload affects future clients only, invalid reload preserves active rules, omission restores compiled behavior. Use isolated HOME, no host files, bounded cleanup. Aim under 155 lines. Syntax check and verify expected unsupported baseline. Lead runs positive suite.
+- **L2i (lead)** Runtime integration, map-time policy, build, compositor tag validation, XWayland and output verification, docs and board. Dynamic styling and inspect follow in M2j.
+
+Private exports use ~/.local/opt/dwl-m2c/run make -j4 then the same
+wrapper for headless tests. Workers own one task each.
