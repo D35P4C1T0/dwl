@@ -623,10 +623,172 @@ test_bindings(void)
 			"omission restores defaults");
 }
 
+static void
+test_rules_and_colors(void)
+{
+	const char valid_doc[] =
+		"[gaps]\n"
+		"outer = 14\n"
+		"[bindings]\n"
+		"\"Alt+j\" = \"previous\"\n"
+		"[[rules]]\n"
+		"app_id = \"foot\"\n"
+		"border_color = \"#AbCdEf\"\n"
+		"[[rules]]\n"
+		"title = \"Build\"\n"
+		"focus_color = \"#09AF5C\"\n"
+		"[[rules]]\n"
+		"app_id = \"foot\"\n"
+		"role = \"toplevel\"\n"
+		"output = \"HEADLESS-1\"\n"
+		"floating = true\n"
+		"tags = 5\n"
+		"move_to = \"DP-1\"\n"
+		"border_color = \"#000000\"\n"
+		"focus_color = \"#FFFFFF\"\n";
+	const char bad_rollback[] =
+		"[gaps]\n"
+		"outer = 2\n"
+		"[[rules]]\n"
+		"app_id = \"foot\"\n"
+		"border_color = \"#112233\"\n"
+		"[[rules]]\n"
+		"app_id = \"foot\"\n"
+		"focus_color = \"#112233ff\"\n";
+	struct runtime_config active = SENTINEL;
+	struct config_error err;
+	int rc;
+
+	/* Style-only, mixed placement+style, canonicalization and owned copies */
+	init_error(&err);
+	rc = parse_copy(valid_doc, sizeof(valid_doc) - 1, &DEFAULTS, &active, &err);
+	CHECK(rc == 1 && err.line == 0 && err.message[0] == '\0'
+			&& strcmp(err.path, TEST_PATH) == 0,
+			"valid mixed/style rules failed (line=%d msg='%s')", err.line, err.message);
+	CHECK(active.gaps.outer == 14 && active.bindings.count == 1
+			&& active.rules.count == 3,
+			"mixed config sections loaded cleanly");
+	CHECK(strcmp(active.rules.items[0].app_id, "foot") == 0
+			&& active.rules.items[0].floating == -1
+			&& active.rules.items[0].tags == 0
+			&& active.rules.items[0].move_to[0] == '\0'
+			&& strcmp(active.rules.items[0].border_color, "#abcdef") == 0
+			&& active.rules.items[0].focus_color[0] == '\0',
+			"style-only border_color normalized and placement omitted");
+	CHECK(strcmp(active.rules.items[1].title, "Build") == 0
+			&& active.rules.items[1].floating == -1
+			&& active.rules.items[1].border_color[0] == '\0'
+			&& strcmp(active.rules.items[1].focus_color, "#09af5c") == 0,
+			"style-only focus_color normalized");
+	CHECK(strcmp(active.rules.items[2].app_id, "foot") == 0
+			&& strcmp(active.rules.items[2].role, "toplevel") == 0
+			&& strcmp(active.rules.items[2].output, "HEADLESS-1") == 0
+			&& active.rules.items[2].floating == 1
+			&& active.rules.items[2].tags == 5
+			&& strcmp(active.rules.items[2].move_to, "DP-1") == 0
+			&& strcmp(active.rules.items[2].border_color, "#000000") == 0
+			&& strcmp(active.rules.items[2].focus_color, "#ffffff") == 0,
+			"mixed rule fields and lowercase hex colors copied");
+
+	/* Rollback preserves active gaps, bindings, and rules on late color failure */
+	init_error(&err);
+	rc = parse_copy(bad_rollback, sizeof(bad_rollback) - 1, &DEFAULTS, &active, &err);
+	CHECK(rc == 0 && err.line == 8 && strcmp(err.path, TEST_PATH) == 0
+			&& strstr(err.message, "focus_color") != NULL
+			&& strstr(err.message, "#RRGGBB") != NULL,
+			"late alpha color rejected at line 8 (line=%d msg='%s')", err.line, err.message);
+	CHECK(active.gaps.outer == 14 && active.bindings.count == 1
+			&& active.rules.count == 3
+			&& strcmp(active.rules.items[0].border_color, "#abcdef") == 0
+			&& strcmp(active.rules.items[2].focus_color, "#ffffff") == 0,
+			"rollback preserved all active sections and rule colors");
+
+	/* Omission: placement-only rule clears colors; empty array and omission clear rules */
+	init_error(&err);
+	rc = parse_copy("[[rules]]\napp_id = \"foot\"\nfloating = false\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nfloating = false\n"),
+			&DEFAULTS, &active, &err);
+	CHECK(rc == 1 && active.rules.count == 1 && active.rules.items[0].floating == 0
+			&& active.rules.items[0].border_color[0] == '\0'
+			&& active.rules.items[0].focus_color[0] == '\0',
+			"placement-only rule leaves color overrides empty");
+	rc = parse_copy("rules = []\n", 11, &DEFAULTS, &active, &err);
+	CHECK(rc == 1 && active.rules.count == 0, "empty rules array clears active rules");
+	rc = parse_copy(valid_doc, sizeof(valid_doc) - 1, &DEFAULTS, &active, &err);
+	CHECK(rc == 1 && active.rules.count == 3, "reload repopulates rules");
+	rc = parse_copy("", 0, &DEFAULTS, &active, &err);
+	CHECK(rc == 1 && active.rules.count == 0 && active.bindings.count == 0
+			&& active.gaps.outer == DEFAULTS.gaps.outer,
+			"omission restores defaults and clears rules");
+
+	/* Invalid color values, types, NUL bytes, and updated diagnostics */
+	check_fail("color_int_type",
+			"[[rules]]\napp_id = \"foot\"\nborder_color = 0x112233\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nborder_color = 0x112233\n"),
+			3, "border_color", "#RRGGBB");
+	check_fail("color_bool_type",
+			"[[rules]]\napp_id = \"foot\"\nfocus_color = true\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nfocus_color = true\n"),
+			3, "focus_color", "#RRGGBB");
+	check_fail("color_empty",
+			"[[rules]]\napp_id = \"foot\"\nborder_color = \"\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nborder_color = \"\"\n"),
+			3, "border_color", "#RRGGBB");
+	check_fail("color_missing_hash",
+			"[[rules]]\napp_id = \"foot\"\nborder_color = \"112233\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nborder_color = \"112233\"\n"),
+			3, "border_color", "#RRGGBB");
+	check_fail("color_short_rgb",
+			"[[rules]]\napp_id = \"foot\"\nfocus_color = \"#abc\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nfocus_color = \"#abc\"\n"),
+			3, "focus_color", "#RRGGBB");
+	check_fail("color_alpha_rgba",
+			"[[rules]]\napp_id = \"foot\"\nborder_color = \"#112233ff\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nborder_color = \"#112233ff\"\n"),
+			3, "border_color", "#RRGGBB");
+	check_fail("color_whitespace",
+			"[[rules]]\napp_id = \"foot\"\nfocus_color = \" #112233\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nfocus_color = \" #112233\"\n"),
+			3, "focus_color", "#RRGGBB");
+	check_fail("color_nonhex_g",
+			"[[rules]]\napp_id = \"foot\"\nborder_color = \"#12345g\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nborder_color = \"#12345g\"\n"),
+			3, "border_color", "#RRGGBB");
+	check_fail("color_nonhex_G",
+			"[[rules]]\napp_id = \"foot\"\nfocus_color = \"#12345G\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nfocus_color = \"#12345G\"\n"),
+			3, "focus_color", "#RRGGBB");
+	check_fail("color_escaped_nul_end",
+			"[[rules]]\napp_id = \"foot\"\nborder_color = \"#112233\\u0000\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nborder_color = \"#112233\\u0000\"\n"),
+			3, "border_color", "NUL");
+	check_fail("color_escaped_nul_mid",
+			"[[rules]]\napp_id = \"foot\"\nfocus_color = \"#11\\x00223\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\nfocus_color = \"#11\\x00223\"\n"),
+			3, "focus_color", "NUL");
+	check_fail("color_escaped_nul_key",
+			"[[rules]]\napp_id = \"foot\"\n\"border_color\\u0000\" = \"#112233\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\n\"border_color\\u0000\" = \"#112233\"\n"),
+			3, "NUL", NULL);
+	check_fail("color_without_matcher",
+			"[[rules]]\nborder_color = \"#112233\"\n",
+			strlen("[[rules]]\nborder_color = \"#112233\"\n"),
+			1, "matcher", NULL);
+	check_fail("rule_missing_action_diag",
+			"[[rules]]\napp_id = \"foot\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\n"),
+			1, "border_color", "focus_color");
+	check_fail("rule_unknown_key_diag",
+			"[[rules]]\napp_id = \"foot\"\ncolor = \"#112233\"\n",
+			strlen("[[rules]]\napp_id = \"foot\"\ncolor = \"#112233\"\n"),
+			3, "border_color", "focus_color");
+}
+
 int
 main(void)
 {
 	test_bindings();
+	test_rules_and_colors();
 	test_valid_and_defaults();
 	test_size_boundaries();
 	test_semantic_errors();

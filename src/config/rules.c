@@ -70,6 +70,42 @@ parse_rule_string(const char *field, toml_datum_t val, int fallback_line,
 }
 
 static int
+parse_rule_color(const char *field, toml_datum_t val, int fallback_line,
+		char dst[8], struct config_error *error)
+{
+	int ln = val.lineno > 0 ? val.lineno : fallback_line;
+	const char *s;
+	char out[8];
+	int len, i;
+
+	if (val.type != TOML_STRING)
+		return fail(error, ln, "rule %s must be a \"#RRGGBB\" color string", field);
+	s = val.u.str.ptr;
+	len = val.u.str.len;
+	if (!s || len < 0)
+		return fail(error, ln, "rule %s string is invalid", field);
+	if (memchr(s, '\0', (size_t)len))
+		return fail(error, ln, "rule %s must not contain NUL bytes", field);
+	if (len != 7 || s[0] != '#')
+		return fail(error, ln, "rule %s must be an opaque #RRGGBB hex color", field);
+	out[0] = '#';
+	for (i = 1; i < 7; i++) {
+		unsigned char c = (unsigned char)s[i];
+		if (c >= '0' && c <= '9')
+			out[i] = (char)c;
+		else if (c >= 'a' && c <= 'f')
+			out[i] = (char)c;
+		else if (c >= 'A' && c <= 'F')
+			out[i] = (char)(c + ('a' - 'A'));
+		else
+			return fail(error, ln, "rule %s must be an opaque #RRGGBB hex color", field);
+	}
+	out[7] = '\0';
+	memcpy(dst, out, sizeof(out));
+	return 1;
+}
+
+static int
 parse_rule(toml_datum_t elem, int fallback_line, struct placement_rule *rule,
 		struct config_error *error)
 {
@@ -112,6 +148,14 @@ parse_rule(toml_datum_t elem, int fallback_line, struct placement_rule *rule,
 			rule->tags = (uint32_t)val.u.int64;
 			rule_line = ln; /* Report the mask field if TAGCOUNT rejects it. */
 			has_action = 1;
+		} else if (key_eq(key, klen, "border_color")) {
+			if (!parse_rule_color("border_color", val, ln, rule->border_color, error))
+				return 0;
+			has_action = 1;
+		} else if (key_eq(key, klen, "focus_color")) {
+			if (!parse_rule_color("focus_color", val, ln, rule->focus_color, error))
+				return 0;
+			has_action = 1;
 		} else {
 			const struct { const char *name; char *dst; } fields[] = {
 				{ "app_id", rule->app_id }, { "title", rule->title },
@@ -128,7 +172,8 @@ parse_rule(toml_datum_t elem, int fallback_line, struct placement_rule *rule,
 				char shown[40];
 				config_format_text(key, klen, shown, sizeof(shown));
 				return fail(error, ln, "unknown rule key '%s'; use app_id, title, role, "
-						"output, xclass, floating, tags or move_to", shown);
+						"output, xclass, floating, tags, move_to, border_color or focus_color",
+						shown);
 			}
 			if (!parse_rule_string(fields[i].name, val, ln, fields[i].dst, error))
 				return 0;
@@ -144,7 +189,7 @@ parse_rule(toml_datum_t elem, int fallback_line, struct placement_rule *rule,
 				"rule must specify at least one matcher (app_id, title, role, output, or xclass)");
 	if (!has_action)
 		return fail(error, rule_line > 0 ? rule_line : fallback_line,
-				"rule must specify at least one action (floating, tags, or move_to)");
+				"rule must specify at least one action (floating, tags, move_to, border_color, or focus_color)");
 
 	rule->line = rule_line > 0 ? rule_line : fallback_line;
 	return 1;
