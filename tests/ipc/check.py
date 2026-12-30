@@ -79,7 +79,7 @@ def exercise():
             "ok": True, "watching": False, "gaps": {"inner": 6, "outer": 8, "smart": True}
         }
         assert {"focus", "swap", "view", "toggleview", "previous", "reload"} <= set(caps["actions"])
-        assert {"layout", "gaps", "resize", "floating", "fullscreen"} <= set(caps["actions"])
+        assert {"layout", "gaps", "resize", "floating", "fullscreen", "batch"} <= set(caps["actions"])
         assert ctl("clients")["clients"] == []
         output = ctl("outputs")["outputs"][0]
         assert output["enabled"] and output["id"] == ctl("tags")["tags"][0]["output"]
@@ -271,6 +271,48 @@ def exercise():
     assert not ctl("fullscreen", origin["id"], "on")["changed"]
     assert ctl("fullscreen", origin["id"], "toggle")["changed"]
     wait_for(lambda: settled(2) and ctl("clients")["clients"] == initial)
+
+    # Atomic batches: late rejection with failed index, malformed suffix, rollback,
+    # net cancellation, staged eligibility, combined apply and full restoration.
+    orig_id, other_id = origin["id"], other["id"]
+    for args, err, failed in (
+        (("gaps", out_id, "off", "fullscreen", orig_id, "on", "floating", orig_id, "on"), "blocked", 3),
+        (("gaps", out_id, "off", "floating", orig_id, "on", "resize", orig_id, "right"), "blocked", 3),
+        (("layout", out_id, "monocle", "resize", orig_id, "right"), "blocked", 2),
+        (("layout", out_id, "centered", "resize", orig_id, "right", "floating", other_id, "on"), "invalid_target", 3),
+        (("fullscreen", orig_id, "on", "gaps", other_id, "off"), "invalid_target", 2),
+    ):
+        res = ctl("batch", *args, error=err)
+        assert res.get("failed") == failed, res
+        assert tag_row()["layout"] == "[]=" and tag_row()["gaps_enabled"] is True
+        assert ctl("clients")["clients"] == initial
+    for bad in (("gaps", out_id, "off", "resize", orig_id, "bogus"),
+                ("gaps", out_id, "off", "extra")):
+        res = ctl("batch", *bad, error="invalid_request")
+        assert "failed" not in res and tag_row()["gaps_enabled"] is True, res
+        assert ctl("clients")["clients"] == initial
+    for noop in (
+        ("gaps", out_id, "off", "floating", orig_id, "on", "floating", orig_id, "off", "gaps", out_id, "on"),
+        ("fullscreen", orig_id, "on", "fullscreen", orig_id, "off", "resize", orig_id, "up", "resize", orig_id, "down"),
+        ("resize", orig_id, "right", "resize", orig_id, "left"),
+    ):
+        assert not ctl("batch", *noop)["changed"]
+        assert tag_row()["gaps_enabled"] is True and ctl("clients")["clients"] == initial
+    assert ctl("fullscreen", orig_id, "on")["changed"]
+    wait_for(lambda: settled(2) and ctl("clients")["clients"][0]["fullscreen"])
+    assert ctl("batch", "fullscreen", orig_id, "off", "floating", orig_id, "on")["changed"]
+    wait_for(lambda: settled(2) and not ctl("clients")["clients"][0]["fullscreen"]
+             and ctl("clients")["clients"][0]["floating"])
+    assert ctl("batch", "gaps", out_id, "off", "layout", out_id, "centered",
+               "floating", orig_id, "off", "resize", orig_id, "right")["changed"]
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "|M|"
+             and tag_row()["gaps_enabled"] is False and spacing() == (0, 0)
+             and not ctl("clients")["clients"][0]["floating"]
+             and ctl("clients")["clients"][0]["geometry"]["width"] > w0)
+    assert ctl("batch", "gaps", out_id, "on", "layout", out_id, "tile", "resize", orig_id, "left")["changed"]
+    wait_for(lambda: settled(2) and tag_row()["layout"] == "[]="
+             and tag_row()["gaps_enabled"] is True and ctl("clients")["clients"] == initial)
+
     ctl("focus", output["id"], "right", error="invalid_target")
     ctl("swap", other["id"], "right", error="invalid_target")
     assert ctl("clients")["clients"] == initial
@@ -299,6 +341,8 @@ def exercise():
     ctl("focus", origin["id"], "left", error="invalid_target")
     for op, value in (("resize", "left"), ("floating", "on"), ("fullscreen", "toggle")):
         ctl(op, origin["id"], value, error="invalid_target")
+    stale = ctl("batch", "gaps", out_id, "off", "floating", origin["id"], "on", error="invalid_target")
+    assert stale.get("failed") == 2 and tag_row()["gaps_enabled"] is True, stale
     assert not ctl("swap", other["id"], "right")["changed"]
 
 
