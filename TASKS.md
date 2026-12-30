@@ -430,3 +430,7 @@ Lead adds metadata, generation and precedence details.
 - **C2j (Active)** Only src/ipc/parse.c and tests/ipc/test_parse.c. Parse IPC_INSPECT id, share ID grammar with previous. Preserve existing behavior including unchanged output on errors. Add exact slice, max ID, invalid input and batch rejection tests. Strict C11 and sanitizers. Lead handles CLI and help.
 - **D2j (Active)** Only tests/config/style.py (new). Bounded private native headless test using foot as in rules.py. python3 tests/config/style.py ./dwl ./dwlctl. Verify inspect, precedence, live title change via OSC escape (use synchronized trigger), reload changes style only, invalid rollback, omission, stale ID and unknown ID. Keep code compact. Verify syntax and expected unsupported baseline via private git archive and ~/.local/opt/dwl-m2c/run. Lead runs positive and pixel tests.
 - **L2j (lead)** Runtime integration, metadata, listeners and lifecycle, actual rendering, inspect response, CLI, build, verification, docs and board.
+
+The four returning Gemini Neon High threads started on local develop
+`e7459572d80509b1f724c7599b77591403f824bf`. Antigravity runs task/A2j
+and task/B2j. Antigravity 2 runs task/C2j and task/D2j.
