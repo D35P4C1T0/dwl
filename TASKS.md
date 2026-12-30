@@ -394,3 +394,7 @@ Rules affect new mappings only, never re-place on reload or title changes.
 
 Private exports use ~/.local/opt/dwl-m2c/run make -j4 then the same
 wrapper for headless tests. Workers own one task each.
+
+The four returning Gemini Neon High threads started on local develop
+`c568b98774468f95fea8696dc852701af12addd5`. Antigravity runs task/A2i
+and task/B2i. Antigravity 2 runs task/C2i and task/D2i.
