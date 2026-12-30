@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include "bindings.h"
 #include "rules.h"
+#include "devices.h"
 
 #define CONFIG_MAX_BYTES (256 * 1024)
 #define CONFIG_PATH_MAX 4096
@@ -17,6 +18,7 @@ struct runtime_config {
 	struct gap_config gaps;
 	struct config_bindings bindings;
 	struct config_rules rules;
+	struct device_profiles devices;
 };
 
 struct config_error {

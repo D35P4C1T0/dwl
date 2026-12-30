@@ -439,3 +439,21 @@ A2j 1ccd3c7 landed as 9a4b317, B2j 55d5401 as f6b236a, C2j b959580
 as d76bccd and D2j 12028d1 as c99a9d9. L2j integrated live styling,
 inspection and rendering tests in 14fd501. All four threads are settled
 and available for reuse.
+
+## M2k — Per-device keyboard and pointer profiles
+
+Up to 16 [[devices]] tables. Require unique name (exact case-sensitive
+1–127 bytes without ASCII controls, or "*" fallback) and at least one
+option. Select a whole exact profile ahead of fallback regardless of
+order. Unset fields inherit compiled settings. Keyboard layout is one
+XKB layout identifier (1–63 ASCII letters, digits, underscore or hyphen),
+repeat_rate integer 0–100 Hz and repeat_delay 0–5000 ms. Pointer tap,
+natural_scroll and left_handed are booleans. Mixed profiles allowed.
+See src/config/devices.h. Offline validation covers syntax and ranges.
+The compositor compiles every layout before accepting a candidate.
+
+- **A2k (Active)** Only src/config/devices.c, src/config/parse.c and tests/config/test_devices.c. Implement config_devices_parse and root dispatch, strict validation with rollback, diagnostics, embedded NUL handling, tests via config_parse. Private export make check-unit with CONFIG_SRC extended by devices.c and add devices to unit loop locally in export. Lead owns Makefile.
+- **B2k (Active)** Only src/config/device_match.c and tests/config/test_device_match.c. Implement device_match and devices_equal with order-independent equality (ignore line), null and oversize safety. Exact wins over fallback, absent name may use fallback. Test edges, all fields, strict C11 and sanitizers.
+- **C2k (Active)** Only src/input_pointers.h and tests/input/test_profiles.c. Header included in dwl.c immediately before createpointer. Provide static void profilepointer(struct libinput_device *device, const struct device_profile *profile) using compiled tap_to_click, natural_scrolling, left_handed defaults for omitted or NULL, supported capabilities only. Log setter failures with wlr_log. Test fake libinput calls and defaults in standalone C11 test. Lead owns tracking, lifetime and calling on attach and reload. No other settings.
+- **D2k (Active)** Only tests/config/devices.py. Bounded private native headless startup, reload and rollback tests like style.py. Run with ./dwl ./dwlctl arguments. config show gains integer device_profiles count. Check changed/no-op incl reorder, unknown valid syntax layout "dwlmissinglayout" rejection at runtime even without keyboards, invalid ranges, atomic gaps rollback, omission. Syntax check and expected negative baseline. Lead runs positive test.
+- **L2k (lead)** Runtime integration, hotplug and reload, keyboard groups, config show, build, verification and docs.
