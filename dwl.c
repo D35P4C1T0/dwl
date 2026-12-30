@@ -220,6 +220,8 @@ typedef struct {
 typedef struct {
 	struct wlr_keyboard_group *wlr_group;
 	struct wlr_keyboard *virtual_keyboard;
+	struct wl_list link;
+	char layout_name[DEVICE_LAYOUT_MAX];
 
 	xkb_keysym_t keysyms[2];
 	uint32_t mods;
@@ -356,8 +358,7 @@ static void commitnotify(struct wl_listener *listener, void *data);
 static void commitpopup(struct wl_listener *listener, void *data);
 static void createdecoration(struct wl_listener *listener, void *data);
 static void createidleinhibitor(struct wl_listener *listener, void *data);
-static void createkeyboard(struct wlr_keyboard *keyboard);
-static KeyboardGroup *createkeyboardgroup(void);
+static KeyboardGroup *createkeyboardgroup(struct xkb_keymap *map, int rate, int delay);
 static void createlayersurface(struct wl_listener *listener, void *data);
 static void createlocksurface(struct wl_listener *listener, void *data);
 static void createmon(struct wl_listener *listener, void *data);
@@ -743,6 +744,7 @@ static const Key layoutkeys[] = {
 #include "client.h"
 
 #include "ime.h"
+#include "src/input_profiles.h"
 
 /* function implementations */
 static TagProfile *
@@ -1396,8 +1398,6 @@ cleanup(void)
 	}
 	wlr_xcursor_manager_destroy(cursor_mgr);
 
-	destroykeyboardgroup(&kb_group->destroy, NULL);
-
 	input_method_relay_finish(input_method_relay);
 	input_method_relay = NULL;
 
@@ -1405,6 +1405,8 @@ cleanup(void)
 	 * Destroy it until it's fixed on the wlroots side */
 	if (backend)
 		wlr_backend_destroy(backend);
+	destroykeyboardgroup(&kb_group->destroy, NULL);
+	freemaps(device_maps);
 
 	if (transaction_idle)
 		wl_event_source_remove(transaction_idle);
@@ -1723,37 +1725,18 @@ createidleinhibitor(struct wl_listener *listener, void *data)
 	checkidleinhibitor(NULL);
 }
 
-void
-createkeyboard(struct wlr_keyboard *keyboard)
-{
-	/* Set the keymap to match the group keymap */
-	wlr_keyboard_set_keymap(keyboard, kb_group->wlr_group->keyboard.keymap);
-
-	/* Add the new keyboard to the group */
-	wlr_keyboard_group_add_keyboard(kb_group->wlr_group, keyboard);
-}
-
 KeyboardGroup *
-createkeyboardgroup(void)
+createkeyboardgroup(struct xkb_keymap *map, int rate, int delay)
 {
 	KeyboardGroup *group = ecalloc(1, sizeof(*group));
-	struct xkb_context *context;
-	struct xkb_keymap *keymap;
 
 	group->wlr_group = wlr_keyboard_group_create();
+	if (!group->wlr_group || !wlr_keyboard_set_keymap(&group->wlr_group->keyboard, map))
+		die("failed to initialize keyboard group");
 	group->wlr_group->data = group;
-
-	/* Prepare an XKB keymap and assign it to the keyboard group. */
-	context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	if (!(keymap = xkb_keymap_new_from_names(context, &xkb_rules,
-				XKB_KEYMAP_COMPILE_NO_FLAGS)))
-		die("failed to compile keymap");
-
-	wlr_keyboard_set_keymap(&group->wlr_group->keyboard, keymap);
-	xkb_keymap_unref(keymap);
-	xkb_context_unref(context);
-
-	wlr_keyboard_set_repeat_info(&group->wlr_group->keyboard, repeat_rate, repeat_delay);
+	wl_list_init(&group->destroy.link);
+	wl_list_insert(&keyboard_groups, &group->link);
+	wlr_keyboard_set_repeat_info(&group->wlr_group->keyboard, rate, delay);
 
 	/* Set up listeners for keyboard events */
 	LISTEN(&group->wlr_group->keyboard.events.key, &group->key, keypress);
@@ -1761,12 +1744,6 @@ createkeyboardgroup(void)
 
 	group->key_repeat_source = wl_event_loop_add_timer(event_loop, keyrepeat, group);
 
-	/* A seat can only have one keyboard, but this is a limitation of the
-	 * Wayland protocol - not wlroots. We assign all connected keyboards to the
-	 * same wlr_keyboard_group, which provides a single wlr_keyboard interface for
-	 * all of them. Set this combined wlr_keyboard as the seat keyboard.
-	 */
-	wlr_seat_set_keyboard(seat, &group->wlr_group->keyboard);
 	return group;
 }
 
@@ -1952,21 +1929,16 @@ createpointer(struct wlr_pointer *pointer)
 	if (wlr_input_device_is_libinput(&pointer->base)
 			&& (device = wlr_libinput_get_device_handle(&pointer->base))) {
 
+		trackinput(&pointer->base);
+		profilepointer(device, device_match(&device_profiles, pointer->base.name));
 		if (libinput_device_config_tap_get_finger_count(device)) {
-			libinput_device_config_tap_set_enabled(device, tap_to_click);
 			libinput_device_config_tap_set_drag_enabled(device, tap_and_drag);
 			libinput_device_config_tap_set_drag_lock_enabled(device, drag_lock);
 			libinput_device_config_tap_set_button_map(device, button_map);
 		}
 
-		if (libinput_device_config_scroll_has_natural_scroll(device))
-			libinput_device_config_scroll_set_natural_scroll_enabled(device, natural_scrolling);
-
 		if (libinput_device_config_dwt_is_available(device))
 			libinput_device_config_dwt_set_enabled(device, disable_while_typing);
-
-		if (libinput_device_config_left_handed_is_available(device))
-			libinput_device_config_left_handed_set(device, left_handed);
 
 		if (libinput_device_config_middle_emulation_is_available(device))
 			libinput_device_config_middle_emulation_set_enabled(device, middle_button_emulation);
@@ -2262,7 +2234,10 @@ destroykeyboardgroup(struct wl_listener *listener, void *data)
 	wl_list_remove(&group->key.link);
 	wl_list_remove(&group->modifiers.link);
 	wl_list_remove(&group->destroy.link);
+	wl_list_remove(&group->link);
 	wlr_keyboard_group_destroy(group->wlr_group);
+	if (group->virtual_keyboard)
+		inputcaps();
 	free(group);
 }
 
@@ -2484,6 +2459,7 @@ applyconfig(const struct runtime_config *next, struct config_error *error, int s
 	const struct binding_chord *chord;
 	size_t i;
 	Monitor *m;
+	int devices_changed = !devices_equal(&device_profiles, &next->devices);
 	int rules_changed = !rules_equal(&placement_rules, &next->rules);
 	int keys_changed = shortcut_count != next->bindings.count;
 	int gaps_changed = gaps.inner != next->gaps.inner || gaps.outer != next->gaps.outer
@@ -2513,9 +2489,11 @@ applyconfig(const struct runtime_config *next, struct config_error *error, int s
 		if (!old || old->action != prepared[i].action)
 			keys_changed = 1;
 	}
-	if (!keys_changed && !gaps_changed && !rules_changed)
+	if (!keys_changed && !gaps_changed && !rules_changed && !devices_changed)
 		return ActionUnchanged;
 
+	if (devices_changed && !applydevices(&next->devices, error, startup))
+		return ActionInvalidTarget;
 	if (keys_changed) {
 		shortcut_count = next->bindings.count;
 		memcpy(shortcuts, prepared, shortcut_count * sizeof(*shortcuts));
@@ -2800,28 +2778,19 @@ inputdevice(struct wl_listener *listener, void *data)
 	/* This event is raised by the backend when a new input device becomes
 	 * available. */
 	struct wlr_input_device *device = data;
-	uint32_t caps;
 
 	switch (device->type) {
 	case WLR_INPUT_DEVICE_KEYBOARD:
-		createkeyboard(wlr_keyboard_from_input_device(device));
+		trackinput(device);
+		profilekeyboard(wlr_keyboard_from_input_device(device));
 		break;
 	case WLR_INPUT_DEVICE_POINTER:
 		createpointer(wlr_pointer_from_input_device(device));
 		break;
 	default:
-		/* TODO handle other input device types */
 		break;
 	}
-
-	/* We need to let the wlr_seat know what our capabilities are, which is
-	 * communiciated to the client. In dwl we always have a cursor, even if
-	 * there are no pointer devices, so we always include that capability. */
-	/* TODO do we actually require a cursor? */
-	caps = WL_SEAT_CAPABILITY_POINTER;
-	if (!wl_list_empty(&kb_group->wlr_group->devices))
-		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
-	wlr_seat_set_capabilities(seat, caps);
+	inputcaps();
 }
 
 const Key *
@@ -4201,8 +4170,16 @@ setup(void)
 	wl_signal_add(&seat->events.request_start_drag, &request_start_drag);
 	wl_signal_add(&seat->events.start_drag, &start_drag);
 
-	kb_group = createkeyboardgroup();
-	wl_list_init(&kb_group->destroy.link);
+	wl_list_init(&profile_inputs);
+	wl_list_init(&keyboard_groups);
+	{
+		struct xkb_keymap *map = compilelayout(NULL);
+		if (!map)
+			die("failed to compile default keymap");
+		kb_group = createkeyboardgroup(map, repeat_rate, repeat_delay);
+		xkb_keymap_unref(map);
+		wlr_seat_set_keyboard(seat, &kb_group->wlr_group->keyboard);
+	}
 
 	output_mgr = wlr_output_manager_v1_create(dpy);
 	wl_signal_add(&output_mgr->events.apply, &output_mgr_apply);
@@ -5229,7 +5206,9 @@ virtualkeyboard(struct wl_listener *listener, void *data)
 {
 	struct wlr_virtual_keyboard_v1 *kb = data;
 	/* virtual keyboards shouldn't share keyboard group */
-	KeyboardGroup *group = createkeyboardgroup();
+	KeyboardGroup *group = createkeyboardgroup(kb_group->wlr_group->keyboard.keymap,
+			repeat_rate, repeat_delay);
+	wlr_seat_set_keyboard(seat, &group->wlr_group->keyboard);
 	group->virtual_keyboard = &kb->keyboard;
 	/* Set the keymap to match the group keymap */
 	wlr_keyboard_set_keymap(&kb->keyboard, group->wlr_group->keyboard.keymap);
@@ -5542,4 +5521,5 @@ main(int argc, char *argv[])
 
 usage:
 	die("Usage: %s [-d] [-w] [-s startup command] | -h | -l | -v", argv[0]);
+	return EXIT_FAILURE;
 }

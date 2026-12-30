@@ -244,10 +244,27 @@ controlrequest(const struct ipc_request *request, struct json *j)
 		return 0;
 	}
 	if (request->op == IPC_CONFIG_SHOW) {
+		ProfileInput *input;
+
 		json_printf(j, "{\"ok\":true,\"watching\":%s,\"gaps\":{"
-				"\"inner\":%d,\"outer\":%d,\"smart\":%s}}",
+				"\"inner\":%d,\"outer\":%d,\"smart\":%s},\"device_profiles\":%zu,\"devices\":[",
 				config_timer ? "true" : "false", gaps.inner, gaps.outer,
-				gaps.smart ? "true" : "false");
+				gaps.smart ? "true" : "false", device_profiles.count);
+		wl_list_for_each(input, &profile_inputs, link) {
+			struct wlr_input_device *d = input->device;
+			const struct device_profile *p = device_match(&device_profiles, d->name);
+			json_printf(j, "%s{\"type\":\"%s\",\"name\":", first ? "" : ",",
+					d->type == WLR_INPUT_DEVICE_KEYBOARD ? "keyboard" : "pointer");
+			first = 0;
+			json_string(j, d->name);
+			json_printf(j, ",\"profile\":");
+			if (p)
+				json_string(j, p->name);
+			else
+				json_printf(j, "null");
+			json_printf(j, "}");
+		}
+		json_printf(j, "]}");
 		return 0;
 	}
 	if (request->op == IPC_RELOAD) {

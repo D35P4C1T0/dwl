@@ -128,9 +128,7 @@ get_keyboard_grab(KeyboardGroup *keyboard)
 {
 	struct wlr_input_method_v2 *input_method = input_method_relay->input_method;
 
-	if (!input_method || !input_method->keyboard_grab || keyboard != kb_group ||
-			keyboard_is_emulated_by_input_method(keyboard->virtual_keyboard,
-				input_method))
+	if (!input_method || !input_method->keyboard_grab || keyboard->virtual_keyboard)
 		return NULL;
 
 	return input_method->keyboard_grab;
@@ -368,7 +366,10 @@ handle_input_method_grab_keyboard(struct wl_listener *listener,
 		wl_container_of(listener, relay, input_method_grab_keyboard);
 	struct wlr_input_method_keyboard_grab_v2 *keyboard_grab = data;
 
-	struct wlr_keyboard *active_keyboard = &kb_group->wlr_group->keyboard;
+	struct wlr_keyboard *active_keyboard = wlr_seat_get_keyboard(seat);
+
+	if (!active_keyboard)
+		active_keyboard = &kb_group->wlr_group->keyboard;
 
 	if (!keyboard_is_emulated_by_input_method(active_keyboard,
 				relay->input_method)) {

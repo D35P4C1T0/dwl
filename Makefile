@@ -16,11 +16,12 @@ PKGS      = wayland-server xkbcommon libinput $(XLIBS)
 DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
 LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(WLR_LIBS) -lm $(LIBS)
 
-CONFIG_SRC = src/config/rules.c src/config/match.c src/config/chord.c src/config/bindings.c src/config/read.c src/config/parse.c src/config/load.c tomlc17.o
-CONFIG_HEADERS = src/config/rules.h src/config/runtime.h src/config/bindings.h src/vendor/tomlc17/tomlc17.h
+CONFIG_SRC = src/config/devices.c src/config/device_match.c src/config/rules.c src/config/match.c src/config/chord.c src/config/bindings.c src/config/read.c src/config/parse.c src/config/load.c tomlc17.o
+CONFIG_HEADERS = src/config/devices.h src/config/rules.h src/config/runtime.h src/config/bindings.h src/vendor/tomlc17/tomlc17.h
 
-SRC = dwl.c $(CONFIG_SRC) src/config/watch.c src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
-HEADERS = $(CONFIG_HEADERS) src/config/watch.h src/actions.h src/output_actions.h src/window_actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
+SRC = dwl.c $(DWL_MODULES)
+DWL_MODULES = $(CONFIG_SRC) src/config/watch.c src/ipc/server.c src/ipc/parse.c src/ipc/json.c src/render/dim.c src/render/preview.c src/layouts/split.c src/layouts/resize.c src/layouts/direction.c src/tags.c src/ancestry.c src/layouts/master.c src/layouts/columns.c src/layouts/weights.c src/layouts/floating.c src/render/pacing.c
+HEADERS = src/input_profiles.h src/input_pointers.h $(CONFIG_HEADERS) src/config/watch.h src/actions.h src/output_actions.h src/window_actions.h src/ipc/server.h src/ipc/json.h src/ipc/queries.h src/ipc/protocol.h src/render/dim.h src/render/preview.h src/layouts/split.h src/layouts/resize.h src/layouts/direction.h src/tags.h src/ancestry.h src/layouts/master.h src/layouts/columns.h src/layouts/weights.h src/layouts/floating.h src/render/pacing.h
 
 all: dwl dwlctl
 
@@ -37,11 +38,14 @@ check-ipc: dwl dwlctl
 	python3 tests/config/reload.py ./dwl ./dwlctl
 	python3 tests/config/rules.py ./dwl ./dwlctl
 	python3 tests/config/style.py ./dwl ./dwlctl
+	python3 tests/config/devices.py ./dwl ./dwlctl
 check-unit: tomlc17.o
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	$(CC) -Isrc/config $(DWLDEVCFLAGS) $(CFLAGS) tests/config/test_watch.c src/config/watch.c $(LDFLAGS) -o "$$dir/config-watch"; \
 	"$$dir/config-watch"; \
-	for test in read parse chord match; do \
+	$(CC) -Isrc $(DWLDEVCFLAGS) $(CFLAGS) tests/input/test_profiles.c $(LDFLAGS) -o "$$dir/pointers"; \
+	"$$dir/pointers"; \
+	for test in read parse chord match devices device_match; do \
 		$(CC) -Isrc/config $(DWLDEVCFLAGS) $(CFLAGS) tests/config/test_$$test.c $(CONFIG_SRC) $(LDFLAGS) -o "$$dir/config-$$test"; \
 		"$$dir/config-$$test"; \
 	done; \
@@ -87,6 +91,9 @@ check-focus: dwl
 check-pointer: dwl
 	python3 tests/pointer/check.py ./dwl
 check-input: dwl
+	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	$(CC) tests/input/keyboards.c $(DWL_MODULES) $(DWLCFLAGS) $(LDFLAGS) $(LDLIBS) -o "$$dir/keyboards"; \
+	"$$dir/keyboards"
 	./tests/input/vkb.sh --profiles ./dwl
 check-smoke-verify: dwl
 	./tests/smoke/verify.sh ./dwl
