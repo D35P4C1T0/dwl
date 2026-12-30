@@ -218,8 +218,9 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 			return 0;
 		*out = req;
 		return 1;
-	} else if (tok_eq(tok, tok_len, "previous")) {
-		req.op = IPC_PREVIOUS;
+	} else if (tok_eq(tok, tok_len, "previous")
+			|| tok_eq(tok, tok_len, "inspect")) {
+		req.op = tok[0] == 'p' ? IPC_PREVIOUS : IPC_INSPECT;
 		if (!more)
 			return 0;
 		if (!next_token(data, len, &pos, &tok, &tok_len, &more)

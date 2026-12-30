@@ -124,6 +124,9 @@ test_valid_cases(void)
 		{ "v1 previous 1", IPC_PREVIOUS, 1, DWL_DIR_LEFT, 0, SettingLayout, ValueOff },
 		{ "v1 previous 42", IPC_PREVIOUS, 42, DWL_DIR_LEFT, 0, SettingLayout, ValueOff },
 		{ "v1 previous 18446744073709551615", IPC_PREVIOUS, UINT64_MAX, DWL_DIR_LEFT, 0, SettingLayout, ValueOff },
+		{ "v1 inspect 1", IPC_INSPECT, 1, DWL_DIR_LEFT, 0, SettingLayout, ValueOff },
+		{ "v1 inspect 42", IPC_INSPECT, 42, DWL_DIR_LEFT, 0, SettingLayout, ValueOff },
+		{ "v1 inspect 18446744073709551615", IPC_INSPECT, UINT64_MAX, DWL_DIR_LEFT, 0, SettingLayout, ValueOff },
 		{ "v1 layout 1 tile", IPC_SETTING, 1, DWL_DIR_LEFT, 0, SettingLayout, ValueTile },
 		{ "v1 layout 2 monocle", IPC_SETTING, 2, DWL_DIR_LEFT, 0, SettingLayout, ValueMonocle },
 		{ "v1 layout 3 floating", IPC_SETTING, 3, DWL_DIR_LEFT, 0, SettingLayout, ValueFloating },
@@ -205,6 +208,16 @@ test_valid_cases(void)
 				&& out.kind == SettingLayout && out.value == ValueOff
 				&& out.count == 0,
 				"non-terminated previous slice parsed strictly by len with zero mask");
+	}
+	{
+		const char raw[] = "v1 inspect 7EXTRA";
+		struct ipc_request out = make_sentinel();
+		int rc = ipc_parse(raw, 12, &out);
+		CHECK(rc == 1 && out.op == IPC_INSPECT && out.id == 7
+				&& out.direction == DWL_DIR_LEFT && out.mask == 0
+				&& out.kind == SettingLayout && out.value == ValueOff
+				&& out.count == 0,
+				"non-terminated inspect slice parsed strictly by len");
 	}
 	{
 		const char raw[] = "v1 layout 9 centeredEXTRA";
@@ -505,6 +518,30 @@ test_invalid_strings(void)
 		{ "resize_dir_toggle", "v1 resize 1 toggle" },
 		{ "resize_dir_tile", "v1 resize 1 tile" },
 		{ "resize_dir_prefix", "v1 resize 1 lefty" },
+		/* inspect errors */
+		{ "inspect_upper", "v1 Inspect 1" },
+		{ "inspect_allcaps", "v1 INSPECT 1" },
+		{ "inspect_prefix", "v1 inspectx 1" },
+		{ "inspect_short", "v1 insp 1" },
+		{ "inspect_no_args", "v1 inspect" },
+		{ "inspect_space_only", "v1 inspect " },
+		{ "inspect_extra_arg", "v1 inspect 1 2" },
+		{ "inspect_extra_word", "v1 inspect 1 style" },
+		{ "inspect_trailing_space", "v1 inspect 1 " },
+		{ "inspect_trailing_nl", "v1 inspect 1\n" },
+		{ "inspect_trailing_cr", "v1 inspect 1\r" },
+		{ "inspect_tab_sep", "v1 inspect\t1" },
+		{ "inspect_double_space_op", "v1  inspect 1" },
+		{ "inspect_double_space_id", "v1 inspect  1" },
+		{ "inspect_id_zero", "v1 inspect 0" },
+		{ "inspect_id_double_zero", "v1 inspect 00" },
+		{ "inspect_id_leading_zero", "v1 inspect 01" },
+		{ "inspect_id_plus", "v1 inspect +1" },
+		{ "inspect_id_minus", "v1 inspect -1" },
+		{ "inspect_id_hex", "v1 inspect 0x1" },
+		{ "inspect_id_alpha", "v1 inspect 1a" },
+		{ "inspect_id_overflow_plus1", "v1 inspect 18446744073709551616" },
+		{ "inspect_id_overflow_21digits", "v1 inspect 184467440737095516150" },
 	};
 	size_t i;
 
@@ -541,6 +578,10 @@ test_embedded_nul_and_bounds(void)
 	const char nul_floating_before_val[] = "v1 floating 1 \0on";
 	const char nul_fullscreen_in_id[] = "v1 fullscreen 1\0002 on";
 	const char nul_resize_after_dir[] = "v1 resize 1 left\0";
+	const char nul_inspect_op[] = "v1 inspect\0 1";
+	const char nul_inspect_before_id[] = "v1 inspect \0001";
+	const char nul_inspect_in_id[] = "v1 inspect 1\0002";
+	const char nul_inspect_after_id[] = "v1 inspect 1\0";
 	char oversized[IPC_REQUEST_MAX + 2];
 	struct ipc_request out = make_sentinel();
 	const struct ipc_request sentinel = out;
@@ -571,12 +612,21 @@ test_embedded_nul_and_bounds(void)
 	check_reject("nul_floating_before_val", nul_floating_before_val, sizeof(nul_floating_before_val) - 1);
 	check_reject("nul_fullscreen_in_id", nul_fullscreen_in_id, sizeof(nul_fullscreen_in_id) - 1);
 	check_reject("nul_resize_after_dir", nul_resize_after_dir, sizeof(nul_resize_after_dir) - 1);
+	check_reject("nul_inspect_op", nul_inspect_op, sizeof(nul_inspect_op) - 1);
+	check_reject("nul_inspect_before_id", nul_inspect_before_id, sizeof(nul_inspect_before_id) - 1);
+	check_reject("nul_inspect_in_id", nul_inspect_in_id, sizeof(nul_inspect_in_id) - 1);
+	check_reject("nul_inspect_after_id", nul_inspect_after_id, sizeof(nul_inspect_after_id) - 1);
 
 	/* Max-length invalid payload and oversized payload (> IPC_REQUEST_MAX) */
 	memset(oversized, '9', sizeof(oversized));
 	memcpy(oversized, "v1 previous ", 12);
 	check_reject("max_len_prev_overflow", oversized, IPC_REQUEST_MAX);
 	check_reject("oversized_prev", oversized, IPC_REQUEST_MAX + 1);
+
+	memset(oversized, '9', sizeof(oversized));
+	memcpy(oversized, "v1 inspect ", 11);
+	check_reject("max_len_inspect_overflow", oversized, IPC_REQUEST_MAX);
+	check_reject("oversized_inspect", oversized, IPC_REQUEST_MAX + 1);
 
 	memset(oversized, '9', sizeof(oversized));
 	memcpy(oversized, "v1 layout ", 10);
@@ -594,6 +644,7 @@ test_embedded_nul_and_bounds(void)
 	CHECK(ipc_parse("v1 clients", 10, NULL) == 0, "NULL out rejected");
 	CHECK(ipc_parse("v1 layout 1 tile", 16, NULL) == 0, "NULL out rejected for setting");
 	CHECK(ipc_parse("v1 batch gaps 1 on", 18, NULL) == 0, "NULL out rejected for batch");
+	CHECK(ipc_parse("v1 inspect 1", 12, NULL) == 0, "NULL out rejected for inspect");
 }
 
 static void
@@ -706,6 +757,8 @@ test_batch_cases(void)
 			{ "batch_view", "v1 batch view 1 2" },
 			{ "batch_toggleview", "v1 batch toggleview 1 2" },
 			{ "batch_previous", "v1 batch previous 1" },
+			{ "batch_inspect", "v1 batch inspect 1" },
+			{ "batch_inspect_second", "v1 batch gaps 1 on inspect 1" },
 			{ "batch_reload", "v1 batch reload" },
 			{ "batch_subscribe", "v1 batch subscribe" },
 			{ "batch_config_show", "v1 batch config show" },
