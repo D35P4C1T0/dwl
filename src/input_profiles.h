@@ -40,7 +40,7 @@ freemaps(struct xkb_keymap **maps)
 }
 
 static void
-inputcaps(void)
+inputcaps(int virtual_fallback)
 {
 	KeyboardGroup *g;
 	uint32_t caps = WL_SEAT_CAPABILITY_POINTER;
@@ -54,6 +54,11 @@ inputcaps(void)
 			wlr_seat_set_keyboard(seat, &g->wlr_group->keyboard);
 		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
 		break;
+	}
+	/* Keep the advertised keyboard between short-lived virtual key senders. */
+	if (virtual_fallback && !(caps & WL_SEAT_CAPABILITY_KEYBOARD)) {
+		wlr_seat_set_keyboard(seat, &kb_group->wlr_group->keyboard);
+		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
 	}
 	wlr_seat_set_capabilities(seat, caps);
 }
@@ -81,7 +86,7 @@ forgetinput(struct wl_listener *listener, void *data)
 			wlr_keyboard_group_remove_keyboard(kb->group, kb);
 		}
 		prunegroups();
-		inputcaps();
+		inputcaps(0);
 	}
 	wl_list_remove(&input->destroy.link);
 	wl_list_remove(&input->link);

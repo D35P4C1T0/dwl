@@ -2237,7 +2237,7 @@ destroykeyboardgroup(struct wl_listener *listener, void *data)
 	wl_list_remove(&group->link);
 	wlr_keyboard_group_destroy(group->wlr_group);
 	if (group->virtual_keyboard)
-		inputcaps();
+		inputcaps(1);
 	free(group);
 }
 
@@ -2790,7 +2790,7 @@ inputdevice(struct wl_listener *listener, void *data)
 	default:
 		break;
 	}
-	inputcaps();
+	inputcaps(0);
 }
 
 const Key *
