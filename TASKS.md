@@ -307,3 +307,27 @@ A2f aa3440c landed as 8852973, B2f ed4ba8a as ef88f5d, C2f bf43227
 as 84b915a and D2f 79cbfc0 as 009a06c. L2f integrated validation,
 dispatch and effective binding queries in befcfe9. All four threads
 are settled and available for reuse.
+
+## M2g — Shared output and window actions
+
+Strict v1 commands (same syntax in dwlctl without v1). Positive decimal
+session IDs. Layout and gaps require the selected enabled output ID.
+Window commands require the focused mapped client on it. Wrong or stale
+targets return invalid_target, policy failures blocked. Repeated explicit
+values succeed with changed false and no notifications. Preserve lock and
+grab guards. See src/actions.h and src/ipc/protocol.h.
+
+- layout OUTPUT tile|monocle|floating|centered|previous
+- gaps OUTPUT on|off|toggle
+- floating CLIENT on|off|toggle
+- fullscreen CLIENT on|off|toggle
+- resize CLIENT left|right|up|down (one normal tiled resize step)
+
+- **A2g (Active)** Only src/output_actions.h, included by dwl.c just before queries.h. Implement static ActionResult dispatchoutput(SettingAction a) handling layout and gaps. Lead checks controlblocked first. Validate selected output, use profile, find configured layouts by arrange callback plus centered, previous swaps slots, no-op for identical explicit selection. Extract existing setlayout mutation as static ActionResult applylayout(const Layout *next) (NULL previous, preserve arbitrary compiled layouts). Update symbol, arrange, status on change. Lead routes compiled setlayout through applylayout and gaps through dispatchoutput. Verify strict build in private export with temporary include and callers.
+- **B2g (Active)** Only src/window_actions.h included by dwl.c just before queries.h. Implement static ActionResult dispatchwindow(SettingAction a) for floating/fullscreen/resize. Lead checks controlblocked first. Validate focused enabled visible mapped client and keyboard surface, windowaction, floating restrictions, allow fullscreen exit, resize tiled only in tile/centeredmaster. Use existing setters. Extract resizearrow step mutation into static ActionResult applyresizestep(Client *c, const ResizeStep *step) for reuse by lead after modal checks. Avoid effects on no-ops. Verify build via private export with temporary include and callers.
+- **C2g (Active)** Only src/ipc/parse.c and tests/ipc/test_parse.c. Parse all five exact commands above to IPC_SETTING with id, kind and value (ValueFloating is layout floating). Preserve strict grammar and unchanged out on failure. Add comprehensive positive and malformed tests. Run strict parser suite. Lead owns dwlctl and CLI tests.
+- **D2g (Active)** Only tests/ipc/check.py. Extend existing headless scenario with effective commands, wrong IDs, blocked resize while floating/fullscreen, no-ops, restoration and keyboard parity where possible. tags rows gain boolean gaps_enabled. Preserve later checks. Aim under 90 lines. Verify syntax and expected unsupported baseline in private export. Lead runs positive suite.
+- **L2g (lead)** Shared contracts, routing, keyboard integration, CLI, notifications, documentation and tests. No batches this wave.
+
+Use clean private git archive exports with ~/.local/opt/dwl-m2c/run make -j4
+and the same wrapper for headless tests. No changes outside write scopes.
