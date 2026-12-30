@@ -16,7 +16,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DWLCTL_SRC = os.path.join(REPO_ROOT, "src", "ipc", "dwlctl.c")
 CONFIG_SRCS = [
     os.path.join(REPO_ROOT, "src", "config", f"{name}.c")
-    for name in ("read", "parse", "load", "chord", "bindings")
+    for name in ("read", "parse", "load", "chord", "bindings", "rules", "match")
 ]
 TOMLC17_SRC = os.path.join(REPO_ROOT, "src", "vendor", "tomlc17", "tomlc17.c")
 IPC_REPLY_MAX = 65536
@@ -818,6 +818,82 @@ def main():
         check(r.returncode != 0 and r.stdout == ""
               and re.match(rf"^{re.escape(over64_cfg)}(:[1-9][0-9]*)?: .+", r.stderr) is not None,
               f"over-64 bindings failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        # 11j. Offline `[[rules]]` validation: all fields, bounds, types, NUL, masks, limits, and mixed sections.
+        rule_entry = '[[rules]]\napp_id = "foot"\nfloating = true\n'
+        rules_valid = (
+            ("rules_empty.toml", "rules = []\n"),
+            ("rules_mixed.toml", (
+                "[gaps]\ninner = 6\nouter = 12\nsmart = false\n\n"
+                '[bindings]\n"Alt+j" = "previous"\n\n'
+                "[[rules]]\n"
+                'app_id = "foot"\n'
+                'title = "caf\u00e9"\n'
+                'role = "toplevel"\n'
+                'output = "DP-1"\n'
+                'xclass = "XTerm"\n'
+                "floating = true\n"
+                "tags = 1\n"
+                'move_to = "HDMI-A-1"\n\n'
+                "[[rules]]\n"
+                f'title = "{"a" * 127}"\n'
+                "floating = false\n"
+                "tags = 2147483647\n"
+            )),
+            ("rules_max32.toml", rule_entry * 32),
+        )
+        for fname, content in rules_valid:
+            cfg_path = os.path.join(cfg_root, fname)
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            check(r.returncode == 0 and r.stdout == f"{cfg_path}: ok\n" and r.stderr == "",
+                  f"valid rules {fname} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        rules_invalid = (
+            ("rules_notarr.toml", 'rules = "bad"\n', 1),
+            ("rules_nottab.toml", "rules = [1]\n", 1),
+            ("rules_badkey.toml", '[[rules]]\napp_id = "foot"\nfloating = true\nbogus = 1\n', 4),
+            ("rules_strtype.toml", '[[rules]]\napp_id = 42\nfloating = true\n', 2),
+            ("rules_flttype.toml", '[[rules]]\napp_id = "foot"\nfloating = "yes"\n', 3),
+            ("rules_tagtype.toml", '[[rules]]\napp_id = "foot"\ntags = "1"\n', 3),
+            ("rules_movtype.toml", '[[rules]]\napp_id = "foot"\nmove_to = 1\n', 3),
+            ("rules_emptystr.toml", '[[rules]]\napp_id = ""\nfloating = true\n', 2),
+            ("rules_long128.toml", f'[[rules]]\ntitle = "{"a" * 128}"\nfloating = true\n', 2),
+            ("rules_ctrl.toml", '[[rules]]\ntitle = "bad\\tval"\nfloating = true\n', 2),
+            ("rules_del.toml", '[[rules]]\nmove_to = "DP-1\\u007f"\napp_id = "foot"\n', 2),
+            ("rules_nulkey.toml", '[[rules]]\n"app_id\\u0000" = "foot"\nfloating = true\n', 2),
+            ("rules_nulval.toml", '[[rules]]\napp_id = "foot\\u0000"\nfloating = true\n', 2),
+            ("rules_tag0.toml", '[[rules]]\napp_id = "foot"\ntags = 0\n', 3),
+            ("rules_tagneg.toml", '[[rules]]\napp_id = "foot"\ntags = -1\n', 3),
+            ("rules_taghi.toml", '[[rules]]\napp_id = "foot"\ntags = 2147483648\n', 3),
+            ("rules_mix_badr.toml",
+             '[gaps]\ninner = 6\n[bindings]\n"Alt+j" = "previous"\n[[rules]]\napp_id = "foot"\ntags = 0\n', 7),
+            ("rules_mix_badg.toml", '[gaps]\ninner = 999\n[[rules]]\napp_id = "foot"\nfloating = true\n', 2),
+        )
+        for fname, content, expected_line in rules_invalid:
+            cfg_path = os.path.join(cfg_root, fname)
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            prefix = f"{cfg_path}:{expected_line}: "
+            check(r.returncode != 0 and r.stdout == ""
+                  and r.stderr.startswith(prefix) and len(r.stderr.strip()) > len(prefix),
+                  f"invalid rules {fname} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+
+        for fname, content in (
+            ("rules_nomatch.toml", "[[rules]]\nfloating = true\n"),
+            ("rules_noaction.toml", '[[rules]]\napp_id = "foot"\n'),
+            ("rules_blanktab.toml", "[[rules]]\n"),
+            ("rules_over32.toml", rule_entry * 33),
+        ):
+            cfg_path = os.path.join(cfg_root, fname)
+            with open(cfg_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            r = run_ctl(binary, ["config", "check", cfg_path])
+            check(r.returncode != 0 and r.stdout == ""
+                  and re.match(rf"^{re.escape(cfg_path)}(:[1-9][0-9]*)?: .+", r.stderr) is not None,
+                  f"invalid rules {fname} failed: rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
 
     print(f"dwlctl tests: {checks} checks, 0 failures")
     return 0
