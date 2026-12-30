@@ -81,6 +81,28 @@ Use
 .Cm dwlctl bindings
 to list effective shortcuts.
 .Pp
+Add up to 32
+.Li [[rules]]
+tables to control placement at map time.
+For example,
+.Bd -literal -offset indent
+[[rules]]
+app_id = "foot"
+tags = 2
+floating = true
+.Ed
+.Pp
+Match app_id (native), title or xclass (X11) by case-sensitive substring.
+Match output and role exactly.
+The output is the originally selected connector.
+The role is toplevel for native windows and WM_WINDOW_ROLE for X11.
+Each table needs at least one match and one action.
+All supplied matches must succeed.
+Later matching rules override individual actions from earlier rules.
+Use floating for a boolean, tags for a positive tag mask and move_to
+for an enabled destination connector.
+Reloading leaves existing windows in place.
+.Pp
 Run
 .Cm dwlctl config check
 to validate the file and

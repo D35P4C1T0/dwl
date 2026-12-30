@@ -10,7 +10,7 @@ primarily in terms of functionality, and secondarily in terms of
 philosophy. Like [dwm], dwl is:
 
 - Easy to understand, hack on, and extend with patches
-- Compiled defaults in `config.h` and runtime gaps and shortcuts in TOML
+- Compiled defaults in `config.h` and runtime gaps, shortcuts and placement rules in TOML
 - Tied to as few external dependencies as possible
 
 ## Getting Started:
@@ -295,7 +295,7 @@ dwl logs a warning and continues without IPC.
 
 ## Configuration
 
-To change tile spacing or shortcuts without restarting dwl, save a file at
+To change gaps, shortcuts or window placement without restarting dwl, edit
 `$XDG_CONFIG_HOME/dwl/config.toml`. When `XDG_CONFIG_HOME` is unset,
 empty or relative, use `$HOME/.config/dwl/config.toml`.
 
@@ -329,6 +329,51 @@ a direction (`left`, `right`, `up` or `down`). Commands cannot be launched
 from this table. Run `dwlctl bindings` to see effective shortcuts. A runtime
 shortcut replaces the matching normal binding. Resize mode keeps priority.
 
+### Window placement
+
+Add up to 32 `[[rules]]` tables to the same file. For example, open Foot
+windows on tag 2, then float only those whose initial title contains
+“Notes” when opening from DP-1.
+
+```toml
+[[rules]]
+app_id = "foot"
+tags = 2
+
+[[rules]]
+app_id = "foot"
+title = "Notes"
+output = "DP-1"
+floating = true
+move_to = "HDMI-A-1"
+```
+
+Each rule needs at least one match field and one action. All supplied
+fields must match. Strings are case-sensitive and use 1–127 UTF-8 bytes
+without ASCII control characters.
+
+| Match field | Meaning |
+| --- | --- |
+| `app_id` | Substring of a native Wayland application ID |
+| `title` | Substring of the initial window title |
+| `role` | Exact role, `toplevel` for native windows or `WM_WINDOW_ROLE` for X11 |
+| `output` | Exact name of the originally selected output, from `dwlctl outputs` |
+| `xclass` | Substring of the class component of X11 `WM_CLASS` |
+
+Actions are `floating` (boolean), `tags` (positive bitmask) and `move_to`
+(output name). For example, `tags = 4` means tag 3 and `tags = 3` means
+tags 1 and 2. The offline checker accepts masks through 2147483647.
+The running compositor also checks the configured tag count.
+
+Compiled rules run first. Each later matching rule overrides only the
+actions it supplies. A missing or disabled destination keeps the compiled
+output choice. Transient windows follow their parent, scratchpads retain
+their own placement, and windows that require floating stay floating.
+Rules apply when a window maps. Reloading or renaming an open window
+leaves its placement alone.
+
+### Checking and reloading
+
 Run `dwlctl config check` to validate the file offline. You can also check
 another file with `dwlctl config check PATH`. In a running session,
 `dwlctl reload` reads the compositor's own file and updates all enabled
@@ -343,7 +388,7 @@ exclusive keyboard input, grabs and interactive resizing. Invalid or missing
 files leave the last settings in place. Correcting or recreating the file
 resumes automatic updates.
 
-Gaps and shortcuts take effect together. A failed reload preserves both.
+Gaps, shortcuts and placement rules load together. A failed reload preserves all three.
 Each load starts from compiled defaults, so removing an override restores
 the original shortcut. The file must be a regular UTF-8
 file of at most 256 KiB. At startup a missing or invalid file leaves the

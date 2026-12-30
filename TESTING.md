@@ -318,3 +318,24 @@ no-ops and 167 rejections matched, with no change on the other output.
 All four clean matrix lanes passed at dd59fc3 with 697 IPC parser checks
 and 191 CLI checks. The sanitizer build retained the existing compiler
 warning at util.h:25. No sanitizer errors were reported.
+
+## M2i runtime placement
+
+Run `make check-unit check-ipc` with shipped defaults. The pure matcher
+covers case, substrings, missing metadata and ordered equality. The
+headless placement test starts native clients on one and two outputs,
+checks compiled and runtime precedence, missing destinations and routing,
+and verifies that a bad tag mask preserves bindings, gaps and rules.
+The XWayland lane runs `tests/integration/clients.sh x11 ./dwl` with a
+managed XCB client that supplies WM_CLASS and WM_WINDOW_ROLE. An app_id
+rule with the same class text must leave the X11 match intact.
+
+At dc8a7b4, a staged install passed both placement sessions and uninstall.
+Window, pointer, focus, terminal swallowing and two-output scratchpad
+tests passed. The X11 case passed three additional runs. A separate
+watched session applied a rules-only change without moving a mapped
+client. A line-number-only edit and invalid tag mask emitted no event.
+
+All four clean matrix lanes passed at dc8a7b4, including 216 CLI checks.
+The sanitizer build retained the compiler warning at util.h:25. No
+sanitizer errors were reported.

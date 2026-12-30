@@ -386,11 +386,11 @@ forced float types, transient and scratchpad handling. Missing destination
 keeps original placement. Compositor rejects tag bits beyond TAGCOUNT.
 Rules affect new mappings only, never re-place on reload or title changes.
 
-- **A2i (Active)** Only src/config/match.c and tests/config/test_match.c. Implement rule_matches and rules_equal (ordered semantic equality ignoring line, compare all fields explicitly), pure C. No allocations. Strict unit tests with -Isrc/config, C11 warnings as errors, ASan/UBSan. Lead wires tests.
-- **B2i (Active)** Only src/config/rules.c. Implement config_rules_parse. Accept empty array. Reject unknown keys, types, escaped NUL in keys/values, malformed tables, invalid strings, oversized lists, missing matcher or action. Own copied data and retain table line or first field line for runtime checks. Preserve path, report line and actionable diagnostic, leave out unchanged on failure. Use temporary C harness and vendor parser to test. No global mutable state. Lead provides permanent integration tests.
-- **C2i (Active)** Only tests/ipc/test_ctl.py. Add rules and match to standalone CONFIG_SRCS. Compact offline valid and invalid config check cases for rules, all fields, bounds, types, NUL, masks, mixed sections and diagnostics. Syntax check and verify expected unsupported baseline via private archive with prebuilt dwlctl. Lead runs positive suite.
-- **D2i (Active)** Only tests/config/rules.py (new). Bounded private native headless test using foot, follow tests/config/reload.py conventions. Run python3 tests/config/rules.py ./dwl ./dwlctl. Check startup matching on native app_id, title, role and output, mismatch, ordered overrides, floating and tags, successful rules-only reload affects future clients only, invalid reload preserves active rules, omission restores compiled behavior. Use isolated HOME, no host files, bounded cleanup. Aim under 155 lines. Syntax check and verify expected unsupported baseline. Lead runs positive suite.
-- **L2i (lead)** Runtime integration, map-time policy, build, compositor tag validation, XWayland and output verification, docs and board. Dynamic styling and inspect follow in M2j.
+- **A2i (integrated)** Only src/config/match.c and tests/config/test_match.c. Implement rule_matches and rules_equal (ordered semantic equality ignoring line, compare all fields explicitly), pure C. No allocations. Strict unit tests with -Isrc/config, C11 warnings as errors, ASan/UBSan. Lead wires tests.
+- **B2i (integrated)** Only src/config/rules.c. Implement config_rules_parse. Accept empty array. Reject unknown keys, types, escaped NUL in keys/values, malformed tables, invalid strings, oversized lists, missing matcher or action. Own copied data and retain table line or first field line for runtime checks. Preserve path, report line and actionable diagnostic, leave out unchanged on failure. Use temporary C harness and vendor parser to test. No global mutable state. Lead provides permanent integration tests.
+- **C2i (integrated)** Only tests/ipc/test_ctl.py. Add rules and match to standalone CONFIG_SRCS. Compact offline valid and invalid config check cases for rules, all fields, bounds, types, NUL, masks, mixed sections and diagnostics. Syntax check and verify expected unsupported baseline via private archive with prebuilt dwlctl. Lead runs positive suite.
+- **D2i (integrated)** Only tests/config/rules.py (new). Bounded private native headless test using foot, follow tests/config/reload.py conventions. Run python3 tests/config/rules.py ./dwl ./dwlctl. Check startup matching on native app_id, title, role and output, mismatch, ordered overrides, floating and tags, successful rules-only reload affects future clients only, invalid reload preserves active rules, omission restores compiled behavior. Use isolated HOME, no host files, bounded cleanup. Aim under 155 lines. Syntax check and verify expected unsupported baseline. Lead runs positive suite.
+- **L2i (integrated)** Runtime integration, map-time policy, build, compositor tag validation, XWayland and output verification, docs and board. Dynamic styling and inspect follow in M2j.
 
 Private exports use ~/.local/opt/dwl-m2c/run make -j4 then the same
 wrapper for headless tests. Workers own one task each.
@@ -398,3 +398,8 @@ wrapper for headless tests. Workers own one task each.
 The four returning Gemini Neon High threads started on local develop
 `c568b98774468f95fea8696dc852701af12addd5`. Antigravity runs task/A2i
 and task/B2i. Antigravity 2 runs task/C2i and task/D2i.
+
+A2i 87b8ac2 landed as 7c0b04a, B2i df0b4de as 4c68f2b, C2i deb4b7e
+as ae8cc22 and D2i ddac1a5 as ed4cdcd. L2i integrated placement and
+cross-output and X11 tests in dc8a7b4. All four threads are settled
+and available for reuse.

@@ -30,7 +30,7 @@ Our strongest opportunity is **recoverable window management**. A developer shou
 - [ ] Record the port in its own reviewed commit before feature work. Keep Codeberg as `upstream`, review both `main` and `wlroots-next`, and upgrade the pinned wlroots revision independently of feature changes.
 - [ ] Keep C and Make initially. Introduce translation units with explicit ownership as features land. Preserve license notices, attribution, and patch provenance.
 
-Current entry points in [dwl.c](dwl.c) are `view` / `toggleview`, `arrange` / `tile`, `focusclient`, `applyrules`, `updatemons`, `printstatus`, and the transaction functions. The global client and focus lists have different orderings. Layout changes must never reorder focus history accidentally. [config.def.h](config.def.h) seeds a local `config.h` only when absent. Never overwrite local customizations.
+Current entry points in [dwl.c](dwl.c) are `view` / `toggleview`, `arrange` / `tile`, `focusclient`, `placement`, `updatemons`, `printstatus`, and the transaction functions. The global client and focus lists have different orderings. Layout changes must never reorder focus history accidentally. [config.def.h](config.def.h) seeds a local `config.h` only when absent. Never overwrite local customizations.
 
 ## Milestones
 
@@ -74,7 +74,8 @@ Completed on local develop. See [M1 verification](TESTING.md#m1-focus-precedence
 - [x] Load TOML gap settings from `$XDG_CONFIG_HOME/dwl/config.toml` with the standard home fallback. Keep compiled defaults, validate offline with `dwlctl config check` and apply with `dwlctl reload`. See D14 for parser selection.
 - [x] Watch the configuration file with `dwl -w`, handle atomic replacement and report active settings with `dwlctl config show`.
 - [x] Parse and validate a complete candidate before applying it. Report file, line, field, conflicting binding, and suggested correction. Roll back failed changes. Never rerun startup commands implicitly.
-- [ ] Expand rules to match app ID, title, role, output, and XWayland class. Separate initial placement from dynamic styling. Explain matching rules and precedence through `dwlctl inspect`. Add per-device input and keyboard profiles.
+- [x] Apply ordered TOML placement rules matching app ID, title, role, output and XWayland class at map time.
+- [ ] Add dynamic styling separately from initial placement. Explain matching rules and precedence through `dwlctl inspect`. Add per-device input and keyboard profiles.
 
 **Exit test** — Perform the same swap by keyboard and IPC and compare the resulting state. Invalid reloads, disconnected subscribers, and malformed messages must leave the session responsive and unchanged.
 

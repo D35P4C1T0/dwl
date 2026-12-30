@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Server and lifetime | setup, run, cleanup, cleanuplisteners | Event loop owns wlroots objects, listener links and teardown |
 | Clients and outputs | mapnotify, unmapnotify, destroynotify, cleanupmon, updatemons | Mapping, lifetime, monitor membership and visibility are distinct |
-| Policy | applyrules, view, toggleview, focusclient, arrange, tile | Tiling order and focus history use separate lists |
+| Policy | placement, view, toggleview, focusclient, arrange, tile | Tiling order and focus history use separate lists |
 | Placement | resize, applygeom, transactioncommit, transactionapply, transactiontimeout | Target geometry can precede committed client buffers |
 | Rendering | snapshot, rendermon, capturerequest | Retained buffers need explicit release and capture review |
 | Input | keybinding, buttonpress, motionnotify, session lock handlers | Lock, inhibitors, exclusive layers and device state take precedence |
@@ -104,8 +104,8 @@ A running compositor accepts only the exact packet `v1 reload`. It checks
 lock and input ownership before opening its own configuration. Failed
 loads return `error: config` with a path, line (zero if unavailable) and
 message. An identical candidate returns `changed: false`. Neither case
-schedules layout work. Gaps and shortcuts change together, preserving each
-profile's gap toggle. Gap changes arrange enabled outputs. Either change
+schedules layout work. Gaps, shortcuts and rules change together, preserving each
+profile's gap toggle. Gap changes arrange enabled outputs. Any change
 follows the usual settled notification path. This operation never calls startup
 or applies hardware changes.
 
@@ -173,3 +173,24 @@ The final comparison includes the current and previous layouts in logical
 order. A changed batch installs the candidate and arranges once, using
 the fullscreen setter when needed. The existing transaction publishes a
 settled update. Clients still acknowledge configure requests asynchronously.
+
+## M2i ordered placement rules
+
+The parser copies bounded rule strings and stores a line for diagnostics.
+The compositor validates each mask against TAGMASK before changing any
+active setting. Equality compares fields in order and ignores locations.
+A rules-only reload invalidates subscribers without arranging outputs.
+
+The initial XDG configure uses a temporary placement for scale and tiled
+hints. Mapping resolves the current metadata again. Only that second
+result sets floating state, tags and output. Compiled matches retain
+their original tag union and monitor selection. Each matching runtime
+rule replaces only its supplied fields. Match predicates always see the
+original selected output. The last requested destination is resolved
+against enabled outputs before setmon. Swallowing is considered only
+when no tag mask was assigned.
+
+Native app IDs and XWayland classes occupy separate fields, even though
+the clients query displays the X11 class as app_id for compatibility.
+Missing metadata stays absent during matching. Transients, scratchpads
+and unmanaged surfaces keep their dedicated mapping paths.
