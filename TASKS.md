@@ -403,3 +403,30 @@ A2i 87b8ac2 landed as 7c0b04a, B2i df0b4de as 4c68f2b, C2i deb4b7e
 as ae8cc22 and D2i ddac1a5 as ed4cdcd. L2i integrated placement and
 cross-output and X11 tests in dc8a7b4. All four threads are settled
 and available for reuse.
+
+## M2j — Dynamic borders and rule inspection
+
+Extend [[rules]] with border_color (unfocused) and focus_color (focused).
+Exactly "#RRGGBB" as a TOML string, case insensitive hex normalized to
+lowercase, opaque. A style-only rule is valid with a matcher. Runtime
+placement remains frozen at map time. Style uses current output and
+metadata and refreshes on title/app ID/class/role change, monitor move
+and reload. Last matching rule wins per field. Resize and urgency retain
+priority. Default colors return when an override stops matching.
+
+Read-only `dwlctl inspect CLIENT_ID` sends `v1 inspect ID` with strict
+positive decimal mapping ID. Listed in capabilities queries. Locked or
+invalid_target for locked session or unknown/unmapped ID. Success has
+ok, id (decimal string), placement and style objects. placement.matches
+is an ordered array of one-based TOML indexes at mapping time for rules
+with placement actions. placement.winners has floating, tags, move_to
+indexes, null when absent. style.matches and style.winners likewise
+for rules with styling actions now. style.border_color and style.focus_color
+are normalized override strings or null. Mixed rules can appear in both.
+Lead adds metadata, generation and precedence details.
+
+- **A2j (Active)** Only src/config/rules.c and tests/config/test_parse.c. Parse new color actions strictly (length-delimited, no embedded NUL), canonicalize and update diagnostics. Add permanent config_parse tests with rollback, mixed and style-only, invalid cases, ownership, omission. Verify via private export make check-unit with ~/.local/opt/dwl-m2c/run. Do not edit match.c.
+- **B2j (Active)** Only src/config/match.c and tests/config/test_match.c. Implement pure rule_trace per src/config/rules.h. Match each rule once via rule_matches, separate phase masks, last winner per supplied field, handle null or oversized inputs safely. Include both color strings in rules_equal. Strict unit tests with index 32, partial overrides, mixed, no matches and equality. Run strict C11 and sanitizers.
+- **C2j (Active)** Only src/ipc/parse.c and tests/ipc/test_parse.c. Parse IPC_INSPECT id, share ID grammar with previous. Preserve existing behavior including unchanged output on errors. Add exact slice, max ID, invalid input and batch rejection tests. Strict C11 and sanitizers. Lead handles CLI and help.
+- **D2j (Active)** Only tests/config/style.py (new). Bounded private native headless test using foot as in rules.py. python3 tests/config/style.py ./dwl ./dwlctl. Verify inspect, precedence, live title change via OSC escape (use synchronized trigger), reload changes style only, invalid rollback, omission, stale ID and unknown ID. Keep code compact. Verify syntax and expected unsupported baseline via private git archive and ~/.local/opt/dwl-m2c/run. Lead runs positive and pixel tests.
+- **L2j (lead)** Runtime integration, metadata, listeners and lifecycle, actual rendering, inspect response, CLI, build, verification, docs and board.
