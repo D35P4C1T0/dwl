@@ -331,3 +331,7 @@ grab guards. See src/actions.h and src/ipc/protocol.h.
 
 Use clean private git archive exports with ~/.local/opt/dwl-m2c/run make -j4
 and the same wrapper for headless tests. No changes outside write scopes.
+
+The four returning Gemini Neon High threads started on local develop
+`c810e4d80fe995f09f3bfa788c6908fdd4301087`. Antigravity runs task/A2g
+and task/B2g. Antigravity 2 runs task/C2g and task/D2g.
