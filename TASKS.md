@@ -346,17 +346,17 @@ One packet uses `v1 batch gaps 1 off layout 1 centered resize 42 right`.
 The CLI accepts the same tokens without v1. One to eight consecutive
 triples, no separators, normal 256 byte cap. Only the five M2g settings
 are allowed. Syntax errors return invalid_request. Resolve targets and
-policy in order against staged state. Invalid_target or blocked aborts
+policy in order against staged state. invalid_target or blocked aborts
 everything and adds a one-based numeric failed field. Lock denial stays
 locked. Success returns normal ok and changed for the net result (include
 layout history). No-op and rejection never publish. A changed batch emits
 one settled state event. Capabilities actions include batch.
 
-- **A2h (Active)** Only src/ipc/parse.c and tests/ipc/test_parse.c. Parse IPC_BATCH count and batch[] in protocol.h. Reuse triple parsing with IPC_SETTING. Preserve out on failure. Strict C11 -Wall -Wextra -Werror -pedantic and sanitizers. Fix positional initializers in tests. Exercise bounds, exact slices, unsupported commands, wrong value kinds and invalid suffixes. Keep additions concise.
-- **B2h (Active)** Only tests/ipc/check.py. Add concise headless mixed batches using two clients. Test staged eligibility and late rejection (including failed), stale/wrong target, malformed suffix, rollback including geometry, fullscreen and floating, net cancellation, successful combination and restoration before continuing. Bounded waits. Aim under 65 lines.
-- **C2h (Active)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Add concise help with syntax, supported operations and limit. Keep generic wire forwarding and server-side validation. Fake-server tests for exact mixed packet, no-op, semantic rejection, invalid syntax, overlong request and one-shot behavior. Run standalone suite.
-- **D2h (Active)** Only tests/ipc/watch.py. Check capabilities, one settled event for effective multi-step profile change, silence on cancellation and late invalid or malformed step, unchanged layout history and restored profile before subsequent checks. Bounded waits. Aim under 45 lines.
-- **L2h (lead)** Implement staged compositor actions, integration, policy, verification, docs and board.
+- **A2h (integrated)** Only src/ipc/parse.c and tests/ipc/test_parse.c. Parse IPC_BATCH count and batch[] in protocol.h. Reuse triple parsing with IPC_SETTING. Preserve out on failure. Strict C11 -Wall -Wextra -Werror -pedantic and sanitizers. Fix positional initializers in tests. Exercise bounds, exact slices, unsupported commands, wrong value kinds and invalid suffixes. Keep additions concise.
+- **B2h (integrated)** Only tests/ipc/check.py. Add concise headless mixed batches using two clients. Test staged eligibility and late rejection (including failed), stale/wrong target, malformed suffix, rollback including geometry, fullscreen and floating, net cancellation, successful combination and restoration before continuing. Bounded waits. Aim under 65 lines.
+- **C2h (integrated)** Only src/ipc/dwlctl.c and tests/ipc/test_ctl.py. Add concise help with syntax, supported operations and limit. Keep generic wire forwarding and server-side validation. Fake-server tests for exact mixed packet, no-op, semantic rejection, invalid syntax, overlong request and one-shot behavior. Run standalone suite.
+- **D2h (integrated)** Only tests/ipc/watch.py. Check capabilities, one settled event for effective multi-step profile change, silence on cancellation and late invalid or malformed step, unchanged layout history and restored profile before subsequent checks. Bounded waits. Aim under 45 lines.
+- **L2h (integrated)** Implement staged compositor actions, integration, policy, verification, docs and board.
 
 B2h and D2h syntax check and verify expected unsupported baseline using
 a temporary git archive export with ~/.local/opt/dwl-m2c/run make -j4
@@ -365,3 +365,7 @@ and the same wrapper for headless tests. Lead verifies positive scenarios.
 The four returning Gemini Neon High threads started on local develop
 `9977f59a0cafb989401052efd48875efce591df9`. Antigravity runs task/A2h
 and task/B2h. Antigravity 2 runs task/C2h and task/D2h.
+
+A2h fa5190c landed as c7730c6, B2h f190c39 as 249424f, C2h a52d159
+as 6256249 and D2h bc39f15 as c13da60. L2h integrated staging and
+commit in dd59fc3. All four threads are settled and available for reuse.

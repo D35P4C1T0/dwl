@@ -149,8 +149,27 @@ interactive resize or disallowed window operation returns `blocked`.
 Lock denial takes precedence over both.
 
 Compiled layout bindings can supply a custom callback directly to
-`applylayout`. IPC maps named layouts to local callbacks and uses the
+`stagelayout`. IPC maps named layouts to local callbacks and uses the
 same profile slots. Keyboard resize mode owns its rollback snapshot and
-shares `applyresizestep` with one-shot IPC resize. Explicit settings that
+shares `stageresize` with one-shot IPC resize. Explicit settings that
 already match, and resize steps at a limit, skip scheduling. Accepted
 changes publish through the existing settled status path.
+
+## M2h atomic settings batches
+
+One v1 packet carries up to eight `SettingAction` records. The same
+parser handles individual settings and batch entries. Syntax failure
+discards the packet. Only profile and window settings are eligible.
+Focus, swaps, tag changes, subscriptions and external side effects such
+as configuration reloads remain separate.
+
+The event loop stages changes on a stack copy of the active tag profile,
+floating and fullscreen flags, and row weight. Layout pointers refer only
+to compiled layouts. Every operation checks its ID and uses the staged
+values for layout and window eligibility. A rejection discards this
+copy before any configure, arrangement or status publication.
+
+The final comparison includes the current and previous layouts in logical
+order. A changed batch installs the candidate and arranges once, using
+the fullscreen setter when needed. The existing transaction publishes a
+settled update. Clients still acknowledge configure requests asynchronously.

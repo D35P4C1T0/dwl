@@ -228,6 +228,16 @@ Use on, off or toggle for the focused window.
 .It Cm dwlctl resize Ar client Ar direction
 Apply one tiled resize step in tile or centered mode.
 Use left or right for master share and up or down for row weight.
+.It Cm dwlctl batch Ar command id value ...
+Apply one to eight of the above operations together, in order.
+The entire request must fit in 256 bytes including the protocol prefix.
+For example,
+.Cm dwlctl batch layout 1 centered gaps 1 off
+updates both settings on output 1.
+A rejected operation leaves all settings unchanged.
+The
+.Va failed
+field identifies the first blocked operation or invalid target, counting from one.
 .El
 .Pp
 Commands return JSON.

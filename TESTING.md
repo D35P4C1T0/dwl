@@ -299,3 +299,22 @@ succeeded.
 All four clean matrix lanes passed at e8add39 with 617 IPC parser checks
 and 167 CLI checks. The sanitizer build retained the existing compiler
 warning at util.h:25. No sanitizer errors were reported.
+
+## M2h atomic settings batches
+
+Run `make check-unit check-ipc check-focus` with shipped defaults. The parser
+suite includes the eight-step and 256-byte boundaries. Headless checks
+cover late malformed steps, stale targets, policy rejection, staged resize
+eligibility, cancellation, layout history and one settled notification.
+The focus suite checks batch denial under exclusive input and lock.
+
+At dd59fc3 a temporary DESTDIR installation passed the IPC and subscription
+scenarios before uninstall. Window, pointer and two-output scratchpad
+tests also passed. A separate two-output probe (Python Random seed 2471)
+compared 500 batches of one to eight layout and gap operations against
+a model of both layout slots and the gap toggle. All 287 changes, 46
+no-ops and 167 rejections matched, with no change on the other output.
+
+All four clean matrix lanes passed at dd59fc3 with 697 IPC parser checks
+and 191 CLI checks. The sanitizer build retained the existing compiler
+warning at util.h:25. No sanitizer errors were reported.

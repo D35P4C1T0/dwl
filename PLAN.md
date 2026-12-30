@@ -68,7 +68,7 @@ Completed on local develop. See [M1 verification](TESTING.md#m1-focus-precedence
 - [x] Add `dwlctl` and a versioned local Unix socket under `XDG_RUNTIME_DIR`. Start with JSON queries for clients, outputs, tags, bindings, and capabilities. Preserve stdout status for existing bars.
 - [x] Add targeted tag selection and live state notifications.
 - [x] Share layout, gap, floating, fullscreen and tiled resize operations between keyboard controls and `dwlctl`.
-- [ ] Add atomic batches.
+- [x] Apply atomic batches of up to eight layout, gap, floating, fullscreen and tiled resize operations through `dwlctl batch`.
 - [x] Restrict socket access to its owner, validate peer credentials and payloads, bound requests and disconnect idle peers. Reject stale IDs and unsafe commands while locked. Avoid arbitrary shell evaluation over IPC.
 - [x] Bound subscription queues and disconnect stalled subscribers.
 - [x] Load TOML gap settings from `$XDG_CONFIG_HOME/dwl/config.toml` with the standard home fallback. Keep compiled defaults, validate offline with `dwlctl config check` and apply with `dwlctl reload`. See D14 for parser selection.

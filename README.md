@@ -247,6 +247,32 @@ Left and right adjust the master share. Up and down change row weight,
 which can affect geometry once another window shares the column. Exit
 interactive resize mode before using these commands.
 
+### Atomic updates
+
+Use `dwlctl batch` to apply several settings together. For example, switch
+output 1 to centered master, turn off its gaps and widen the master share
+using focused tile 42.
+
+```sh
+dwlctl batch layout 1 centered gaps 1 off resize 42 right
+```
+
+Supply one to eight groups of three arguments, each containing a command,
+ID and value. The entire request, including the `v1 ` prefix, must fit in
+256 bytes. Batches accept only `layout`, `gaps`, `floating`, `fullscreen`
+and `resize`. The output and focused window stay fixed during validation.
+
+Order matters. Turning floating on before a resize would block the resize
+and cancel the whole batch. In that case the reply is
+`{"ok":false,"error":"blocked","failed":2}`. Step numbers start at one.
+Malformed requests fail with `invalid_request` before any step runs.
+
+Only the final state is applied. A batch that cancels its own changes
+returns `"changed":false` and sends no event. The previous layout counts
+as part of the state, even if the current layout stays the same.
+
+### Watching changes
+
 Run `dwlctl subscribe` to watch for changes. It prints a JSON line with
 event `ready`, then one with event `state` when you should refresh your
 queries. Changes can be combined. For example, this prints the initial
