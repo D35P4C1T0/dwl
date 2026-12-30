@@ -194,3 +194,19 @@ Native app IDs and XWayland classes occupy separate fields, even though
 the clients query displays the X11 class as app_id for compatibility.
 Missing metadata stays absent during matching. Transients, scratchpads
 and unmanaged surfaces keep their dedicated mapping paths.
+
+## M2j border styling and inspection
+
+The pure rule_trace matcher records separate placement and style masks
+and the last matching index for each supplied action. Mapping stores
+placement indexes, matched field bits and the rule generation on the
+client. This snapshot owns no pointers into reloadable configuration.
+A remap starts a fresh snapshot. Dedicated placement paths have no
+ordinary TOML placement matches.
+
+Painting and inspection resolve styles against current metadata and
+the client's monitor. Focus transitions pass the intended focus state
+explicitly because the focus pointer changes during the transition.
+A semantic rule change advances the generation and repaints managed
+clients without replaying placement. Resize and urgency take priority.
+Inspection reports configured overrides even when borders are hidden.

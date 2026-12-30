@@ -75,7 +75,8 @@ Completed on local develop. See [M1 verification](TESTING.md#m1-focus-precedence
 - [x] Watch the configuration file with `dwl -w`, handle atomic replacement and report active settings with `dwlctl config show`.
 - [x] Parse and validate a complete candidate before applying it. Report file, line, field, conflicting binding, and suggested correction. Roll back failed changes. Never rerun startup commands implicitly.
 - [x] Apply ordered TOML placement rules matching app ID, title, role, output and XWayland class at map time.
-- [ ] Add dynamic styling separately from initial placement. Explain matching rules and precedence through `dwlctl inspect`. Add per-device input and keyboard profiles.
+- [x] Apply live border colors independently of initial placement. Explain matching rules and precedence through `dwlctl inspect`.
+- [ ] Add per-device input and keyboard profiles.
 
 **Exit test** — Perform the same swap by keyboard and IPC and compare the resulting state. Invalid reloads, disconnected subscribers, and malformed messages must leave the session responsive and unchanged.
 

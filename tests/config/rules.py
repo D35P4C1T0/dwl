@@ -93,11 +93,18 @@ def exercise(server, sock_path, config_path, ctl_bin, ctl_env, children):
         config_path.write_text(
             f'[[rules]]\napp_id="placed"\nmove_to="{dest["name"]}"\n'
             f'[[rules]]\napp_id="placed"\noutput="{out["name"]}"\ntags=3\n'
-            '[[rules]]\napp_id="fallback"\nmove_to="missing-output"\n',
+            '[[rules]]\napp_id="fallback"\nmove_to="missing-output"\n'
+            f'[[rules]]\napp_id="placed"\noutput="{dest["name"]}"\nfocus_color="#112233"\n',
             encoding="utf-8")
         assert ctl("reload")["changed"]
-        assert spawn_check("fallback", "missing", False, 1)["output"] == out["id"]
-        assert spawn_check("placed", "redirect", False, 3)["output"] == dest["id"]
+        fallback = spawn_check("fallback", "missing", False, 1, keep=True)
+        assert fallback["output"] == out["id"]
+        assert ctl("inspect", fallback["id"])["placement"]["missing_output"]
+        placed = spawn_check("placed", "redirect", False, 3, keep=True)
+        assert placed["output"] == dest["id"]
+        trace = ctl("inspect", placed["id"])
+        assert trace["placement"]["matches"] == [1, 2] and not trace["placement"]["missing_output"], trace
+        assert trace["style"]["matches"] == [4] and trace["style"]["focus_color"] == "#112233", trace
         return
 
     # Startup matching on app_id, title, role, output, mismatch, ordered overrides and compiled rule.

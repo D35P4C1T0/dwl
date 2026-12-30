@@ -83,7 +83,7 @@ to list effective shortcuts.
 .Pp
 Add up to 32
 .Li [[rules]]
-tables to control placement at map time.
+tables to control initial placement and live border colors.
 For example,
 .Bd -literal -offset indent
 [[rules]]
@@ -94,7 +94,7 @@ floating = true
 .Pp
 Match app_id (native), title or xclass (X11) by case-sensitive substring.
 Match output and role exactly.
-The output is the originally selected connector.
+Placement matches the originally selected connector.
 The role is toplevel for native windows and WM_WINDOW_ROLE for X11.
 Each table needs at least one match and one action.
 All supplied matches must succeed.
@@ -102,6 +102,12 @@ Later matching rules override individual actions from earlier rules.
 Use floating for a boolean, tags for a positive tag mask and move_to
 for an enabled destination connector.
 Reloading leaves existing windows in place.
+.Pp
+Use border_color for unfocused windows and focus_color for focused ones.
+Both take quoted opaque hexadecimal colors such as "#60a5fa".
+Colors follow current window metadata and the current connector.
+Each color falls back to its compiled default when no rule supplies it.
+Urgency and resize highlights take priority.
 .Pp
 Run
 .Cm dwlctl config check
@@ -239,6 +245,12 @@ to find the selected output ID and
 to find the focused client ID.
 Use decimal IDs from the current session.
 .Bl -tag -width Ds
+.It Cm dwlctl inspect Ar client
+Show the original TOML placement matches and current border overrides.
+Each list gives one-based rule numbers within its own generation,
+matched fields and the last matching rule for each action.
+A null winner means no TOML override.
+Requires an unlocked session and a live client ID.
 .It Cm dwlctl layout Ar output Ar layout
 Select tile, monocle, floating, centered or previous for the active tag profile.
 .It Cm dwlctl gaps Ar output Ar state

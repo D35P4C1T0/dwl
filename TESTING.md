@@ -339,3 +339,21 @@ client. A line-number-only edit and invalid tag mask emitted no event.
 All four clean matrix lanes passed at dc8a7b4, including 216 CLI checks.
 The sanitizer build retained the compiler warning at util.h:25. No
 sanitizer errors were reported.
+
+## M2j dynamic border rules and inspection
+
+Run `make check-unit check-ipc check-focus check-pointer` with the shipped
+defaults. The style test changes a live Foot title via OSC and compares
+inspection before and after reload, rollback, omission and close. The
+focus test checks lock denial. The pointer test samples actual border
+pixels across focus, resize and watched reload. The XWayland lane changes
+WM_WINDOW_ROLE and WM_CLASS on the same mapped window and checks that
+inspection follows both changes while placement stays frozen.
+
+All four matrix lanes passed at 14fd501 with strict leak detection in
+the sanitizer lane. The config parser passed 806 checks, the IPC parser
+767 and the CLI 218. The existing compiler warning at util.h:25 remains.
+The staged install passed the style test and uninstall. Window, pointer
+and two-output scratchpad tests passed. Additional two-output assertions
+for missing destinations and destination-specific colors passed separately
+on native and ASan/UBSan builds. The sanitized pixel test also passed.

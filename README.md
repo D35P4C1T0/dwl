@@ -10,7 +10,7 @@ primarily in terms of functionality, and secondarily in terms of
 philosophy. Like [dwm], dwl is:
 
 - Easy to understand, hack on, and extend with patches
-- Compiled defaults in `config.h` and runtime gaps, shortcuts and placement rules in TOML
+- Compiled defaults in `config.h` and runtime gaps, shortcuts and window rules in TOML
 - Tied to as few external dependencies as possible
 
 ## Getting Started:
@@ -295,7 +295,7 @@ dwl logs a warning and continues without IPC.
 
 ## Configuration
 
-To change gaps, shortcuts or window placement without restarting dwl, edit
+To change gaps, shortcuts, window placement or borders without restarting dwl, edit
 `$XDG_CONFIG_HOME/dwl/config.toml`. When `XDG_CONFIG_HOME` is unset,
 empty or relative, use `$HOME/.config/dwl/config.toml`.
 
@@ -329,7 +329,7 @@ a direction (`left`, `right`, `up` or `down`). Commands cannot be launched
 from this table. Run `dwlctl bindings` to see effective shortcuts. A runtime
 shortcut replaces the matching normal binding. Resize mode keeps priority.
 
-### Window placement
+### Window placement and border colors
 
 Add up to 32 `[[rules]]` tables to the same file. For example, open Foot
 windows on tag 2, then float only those whose initial title contains
@@ -355,12 +355,12 @@ without ASCII control characters.
 | Match field | Meaning |
 | --- | --- |
 | `app_id` | Substring of a native Wayland application ID |
-| `title` | Substring of the initial window title |
+| `title` | Substring of the window title |
 | `role` | Exact role, `toplevel` for native windows or `WM_WINDOW_ROLE` for X11 |
-| `output` | Exact name of the originally selected output, from `dwlctl outputs` |
+| `output` | Exact connector name from `dwlctl outputs` |
 | `xclass` | Substring of the class component of X11 `WM_CLASS` |
 
-Actions are `floating` (boolean), `tags` (positive bitmask) and `move_to`
+Placement actions are `floating` (boolean), `tags` (positive bitmask) and `move_to`
 (output name). For example, `tags = 4` means tag 3 and `tags = 3` means
 tags 1 and 2. The offline checker accepts masks through 2147483647.
 The running compositor also checks the configured tag count.
@@ -369,8 +369,39 @@ Compiled rules run first. Each later matching rule overrides only the
 actions it supplies. A missing or disabled destination keeps the compiled
 output choice. Transient windows follow their parent, scratchpads retain
 their own placement, and windows that require floating stay floating.
-Rules apply when a window maps. Reloading or renaming an open window
-leaves its placement alone.
+Placement uses the title and selected output when the window maps.
+Reloading or renaming an open window leaves its placement alone.
+
+Border colors follow the current title, app ID, X11 class or role and
+the window’s current output. For example, give Foot windows a blue
+focused border and switch it to orange while the title contains “Build”.
+
+```toml
+[[rules]]
+app_id = "foot"
+border_color = "#374151"
+focus_color = "#60a5fa"
+
+[[rules]]
+app_id = "foot"
+title = "Build"
+focus_color = "#fb923c"
+```
+
+Use quoted opaque `"#RRGGBB"` colors. The last matching rule wins for
+each color independently. Removing a match or reloading the file restores
+the preceding match or compiled default. Urgency and interactive resize
+highlights take priority. Colors do not make hidden borders visible.
+
+Run `dwlctl clients` to find a window ID, then `dwlctl inspect 42` for
+ID 42. The reply separates the original TOML `placement` from live
+`style`. Each has ordered `matches`, their `matched_fields` and the
+winning rule for each action in `winners`. Numbers count from 1 in the
+rule list for that phase’s `generation`. A changed rule list advances
+the generation, so placement indexes can refer to an older file.
+A null winner means no TOML override. The placement flags `forced_float`
+and `missing_output` explain window-type constraints and unavailable
+destinations. Inspection requires an unlocked session and a live ID.
 
 ### Checking and reloading
 
@@ -388,7 +419,7 @@ exclusive keyboard input, grabs and interactive resizing. Invalid or missing
 files leave the last settings in place. Correcting or recreating the file
 resumes automatic updates.
 
-Gaps, shortcuts and placement rules load together. A failed reload preserves all three.
+Gaps, shortcuts and window rules load together. A failed reload preserves all three.
 Each load starts from compiled defaults, so removing an override restores
 the original shortcut. The file must be a regular UTF-8
 file of at most 256 KiB. At startup a missing or invalid file leaves the
