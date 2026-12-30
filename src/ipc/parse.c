@@ -151,10 +151,26 @@ parse_value(const char *s, size_t len, SettingKind kind, SettingValue *value)
 	return 0;
 }
 
+static int
+parse_setting_triple(const char *data, size_t len, size_t *pos,
+		const char *tok, size_t tok_len, int *more, SettingAction *action)
+{
+	if (!parse_setting(tok, tok_len, &action->kind))
+		return 0;
+	if (!*more || !next_token(data, len, pos, &tok, &tok_len, more)
+			|| !*more || !parse_positive_u64(tok, tok_len, &action->id))
+		return 0;
+	if (!next_token(data, len, pos, &tok, &tok_len, more)
+			|| !parse_value(tok, tok_len, action->kind, &action->value))
+		return 0;
+	return 1;
+}
+
 int
 ipc_parse(const char *data, size_t len, struct ipc_request *out)
 {
 	struct ipc_request req = {0};
+	SettingAction step;
 	size_t pos = 0;
 	const char *tok = NULL;
 	size_t tok_len = 0;
@@ -223,14 +239,28 @@ ipc_parse(const char *data, size_t len, struct ipc_request *out)
 			return 0;
 		*out = req;
 		return 1;
-	} else if (parse_setting(tok, tok_len, &req.kind)) {
+	} else if (tok_eq(tok, tok_len, "batch")) {
+		req.op = IPC_BATCH;
+		if (!more)
+			return 0;
+		while (more) {
+			if (req.count >= IPC_BATCH_MAX)
+				return 0;
+			if (!next_token(data, len, &pos, &tok, &tok_len, &more)
+					|| !parse_setting_triple(data, len, &pos, tok, tok_len,
+						&more, &req.batch[req.count]))
+				return 0;
+			req.count++;
+		}
+		*out = req;
+		return 1;
+	} else if (parse_setting_triple(data, len, &pos, tok, tok_len, &more, &step)) {
+		if (more)
+			return 0;
 		req.op = IPC_SETTING;
-		if (!more || !next_token(data, len, &pos, &tok, &tok_len, &more)
-				|| !more || !parse_positive_u64(tok, tok_len, &req.id))
-			return 0;
-		if (!next_token(data, len, &pos, &tok, &tok_len, &more)
-				|| more || !parse_value(tok, tok_len, req.kind, &req.value))
-			return 0;
+		req.kind = step.kind;
+		req.id = step.id;
+		req.value = step.value;
 		*out = req;
 		return 1;
 	} else {

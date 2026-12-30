@@ -42,27 +42,52 @@ parse_exact(const char *bytes, size_t len, struct ipc_request *out)
 	return rc;
 }
 
-static void
-check_reject(const char *name, const char *bytes, size_t len)
+static struct ipc_request
+make_sentinel(void)
 {
-	const struct ipc_request sentinel = {
+	struct ipc_request s = {
 		.op = IPC_CAPABILITIES,
 		.id = 0xDEADBEEF12345678ULL,
 		.direction = DWL_DIR_DOWN,
 		.mask = 0xCAFEBABEu,
 		.kind = SettingResize,
 		.value = ValueDown,
+		.count = 2,
+		.batch = {
+			{ SettingGaps, 11, ValueOn },
+			{ SettingResize, 22, ValueLeft },
+		},
 	};
+	return s;
+}
+
+static int
+req_equal(const struct ipc_request *a, const struct ipc_request *b)
+{
+	size_t i;
+
+	if (a->op != b->op || a->id != b->id || a->direction != b->direction
+			|| a->mask != b->mask || a->kind != b->kind
+			|| a->value != b->value || a->count != b->count)
+		return 0;
+	for (i = 0; i < IPC_BATCH_MAX; i++) {
+		if (a->batch[i].kind != b->batch[i].kind
+				|| a->batch[i].id != b->batch[i].id
+				|| a->batch[i].value != b->batch[i].value)
+			return 0;
+	}
+	return 1;
+}
+
+static void
+check_reject(const char *name, const char *bytes, size_t len)
+{
+	const struct ipc_request sentinel = make_sentinel();
 	struct ipc_request out = sentinel;
 	int rc = parse_exact(bytes, len, &out);
 
 	CHECK(rc == 0, "%s: expected failure, got %d", name, rc);
-	CHECK(out.op == sentinel.op && out.id == sentinel.id
-			&& out.direction == sentinel.direction
-			&& out.mask == sentinel.mask
-			&& out.kind == sentinel.kind
-			&& out.value == sentinel.value,
-			"%s: out mutated on failure", name);
+	CHECK(req_equal(&out, &sentinel), "%s: out mutated on failure", name);
 }
 
 static void
@@ -121,7 +146,7 @@ test_valid_cases(void)
 	size_t i;
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		struct ipc_request out = { IPC_SWAP, 77, DWL_DIR_UP, 0x12345678u, SettingResize, ValueDown };
+		struct ipc_request out = make_sentinel();
 		size_t len = strlen(cases[i].input);
 		int rc = parse_exact(cases[i].input, len, &out);
 
@@ -130,11 +155,12 @@ test_valid_cases(void)
 				&& out.direction == cases[i].dir
 				&& out.mask == cases[i].mask
 				&& out.kind == cases[i].kind
-				&& out.value == cases[i].value,
-				"valid[%s]: got (op=%d id=%llu dir=%d mask=%u kind=%d val=%d)",
+				&& out.value == cases[i].value
+				&& out.count == 0,
+				"valid[%s]: got (op=%d id=%llu dir=%d mask=%u kind=%d val=%d count=%zu)",
 				cases[i].input, (int)out.op,
 				(unsigned long long)out.id, (int)out.direction, out.mask,
-				(int)out.kind, (int)out.value);
+				(int)out.kind, (int)out.value, out.count);
 	}
 
 	/* Non-terminated slices inside larger buffers with trailing garbage */
@@ -172,56 +198,62 @@ test_valid_cases(void)
 	}
 	{
 		const char raw[] = "v1 previous 7EXTRA";
-		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu, SettingResize, ValueDown };
+		struct ipc_request out = make_sentinel();
 		int rc = ipc_parse(raw, 13, &out);
 		CHECK(rc == 1 && out.op == IPC_PREVIOUS && out.id == 7
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0
-				&& out.kind == SettingLayout && out.value == ValueOff,
+				&& out.kind == SettingLayout && out.value == ValueOff
+				&& out.count == 0,
 				"non-terminated previous slice parsed strictly by len with zero mask");
 	}
 	{
 		const char raw[] = "v1 layout 9 centeredEXTRA";
-		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu, SettingResize, ValueDown };
+		struct ipc_request out = make_sentinel();
 		int rc = ipc_parse(raw, 20, &out);
 		CHECK(rc == 1 && out.op == IPC_SETTING && out.id == 9
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0
-				&& out.kind == SettingLayout && out.value == ValueCentered,
+				&& out.kind == SettingLayout && out.value == ValueCentered
+				&& out.count == 0,
 				"non-terminated layout slice parsed strictly by len");
 	}
 	{
 		const char raw[] = "v1 gaps 9 toggleEXTRA";
-		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu, SettingResize, ValueDown };
+		struct ipc_request out = make_sentinel();
 		int rc = ipc_parse(raw, 16, &out);
 		CHECK(rc == 1 && out.op == IPC_SETTING && out.id == 9
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0
-				&& out.kind == SettingGaps && out.value == ValueToggle,
+				&& out.kind == SettingGaps && out.value == ValueToggle
+				&& out.count == 0,
 				"non-terminated gaps slice parsed strictly by len");
 	}
 	{
 		const char raw[] = "v1 floating 9 onEXTRA";
-		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu, SettingResize, ValueDown };
+		struct ipc_request out = make_sentinel();
 		int rc = ipc_parse(raw, 16, &out);
 		CHECK(rc == 1 && out.op == IPC_SETTING && out.id == 9
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0
-				&& out.kind == SettingFloating && out.value == ValueOn,
+				&& out.kind == SettingFloating && out.value == ValueOn
+				&& out.count == 0,
 				"non-terminated floating slice parsed strictly by len");
 	}
 	{
 		const char raw[] = "v1 fullscreen 9 offEXTRA";
-		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu, SettingResize, ValueDown };
+		struct ipc_request out = make_sentinel();
 		int rc = ipc_parse(raw, 19, &out);
 		CHECK(rc == 1 && out.op == IPC_SETTING && out.id == 9
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0
-				&& out.kind == SettingFullscreen && out.value == ValueOff,
+				&& out.kind == SettingFullscreen && out.value == ValueOff
+				&& out.count == 0,
 				"non-terminated fullscreen slice parsed strictly by len");
 	}
 	{
 		const char raw[] = "v1 resize 9 rightEXTRA";
-		struct ipc_request out = { IPC_VIEW, 99, DWL_DIR_DOWN, 0xCAFEBABEu, SettingLayout, ValueTile };
+		struct ipc_request out = make_sentinel();
 		int rc = ipc_parse(raw, 17, &out);
 		CHECK(rc == 1 && out.op == IPC_SETTING && out.id == 9
 				&& out.direction == DWL_DIR_LEFT && out.mask == 0
-				&& out.kind == SettingResize && out.value == ValueRight,
+				&& out.kind == SettingResize && out.value == ValueRight
+				&& out.count == 0,
 				"non-terminated resize slice parsed strictly by len");
 	}
 }
@@ -510,7 +542,8 @@ test_embedded_nul_and_bounds(void)
 	const char nul_fullscreen_in_id[] = "v1 fullscreen 1\0002 on";
 	const char nul_resize_after_dir[] = "v1 resize 1 left\0";
 	char oversized[IPC_REQUEST_MAX + 2];
-	struct ipc_request out = { IPC_TAGS, 123, DWL_DIR_RIGHT, 9, SettingResize, ValueDown };
+	struct ipc_request out = make_sentinel();
+	const struct ipc_request sentinel = out;
 
 	check_reject("nul_leading", nul_leading, sizeof(nul_leading) - 1);
 	check_reject("nul_mid_ver", nul_mid_ver, sizeof(nul_mid_ver) - 1);
@@ -556,12 +589,146 @@ test_embedded_nul_and_bounds(void)
 	check_reject("oversized", oversized, IPC_REQUEST_MAX + 1);
 
 	/* NULL pointers */
-	CHECK(ipc_parse(NULL, 10, &out) == 0 && out.op == IPC_TAGS
-			&& out.id == 123 && out.direction == DWL_DIR_RIGHT && out.mask == 9
-			&& out.kind == SettingResize && out.value == ValueDown,
+	CHECK(ipc_parse(NULL, 10, &out) == 0 && req_equal(&out, &sentinel),
 			"NULL data rejected without mutation");
 	CHECK(ipc_parse("v1 clients", 10, NULL) == 0, "NULL out rejected");
 	CHECK(ipc_parse("v1 layout 1 tile", 16, NULL) == 0, "NULL out rejected for setting");
+	CHECK(ipc_parse("v1 batch gaps 1 on", 18, NULL) == 0, "NULL out rejected for batch");
+}
+
+static void
+test_batch_cases(void)
+{
+	/* Valid: 1 triple, mixed 3 triples, exact 8 triples, exact slice, exact 256 bytes */
+	{
+		const char s[] = "v1 batch gaps 1 off";
+		struct ipc_request out = make_sentinel();
+		CHECK(parse_exact(s, sizeof(s) - 1, &out) == 1
+				&& out.op == IPC_BATCH && out.id == 0 && out.count == 1
+				&& out.batch[0].kind == SettingGaps && out.batch[0].id == 1
+				&& out.batch[0].value == ValueOff
+				&& out.batch[1].id == 0,
+				"batch single triple");
+	}
+	{
+		const char s[] = "v1 batch gaps 1 off layout 2 centered resize 42 right";
+		struct ipc_request out = make_sentinel();
+		CHECK(parse_exact(s, sizeof(s) - 1, &out) == 1
+				&& out.op == IPC_BATCH && out.count == 3
+				&& out.batch[0].kind == SettingGaps && out.batch[0].id == 1
+				&& out.batch[0].value == ValueOff
+				&& out.batch[1].kind == SettingLayout && out.batch[1].id == 2
+				&& out.batch[1].value == ValueCentered
+				&& out.batch[2].kind == SettingResize && out.batch[2].id == 42
+				&& out.batch[2].value == ValueRight,
+				"batch mixed 3 triples");
+	}
+	{
+		const char s[] = "v1 batch layout 1 tile layout 2 monocle layout 3 floating "
+			"layout 4 previous gaps 5 toggle floating 6 on fullscreen 7 off "
+			"resize 18446744073709551615 down";
+		struct ipc_request out = make_sentinel();
+		CHECK(parse_exact(s, sizeof(s) - 1, &out) == 1
+				&& out.op == IPC_BATCH && out.count == IPC_BATCH_MAX
+				&& out.batch[0].kind == SettingLayout && out.batch[0].value == ValueTile
+				&& out.batch[2].kind == SettingLayout && out.batch[2].value == ValueFloating
+				&& out.batch[3].kind == SettingLayout && out.batch[3].value == ValuePrevious
+				&& out.batch[5].kind == SettingFloating && out.batch[5].value == ValueOn
+				&& out.batch[6].kind == SettingFullscreen && out.batch[6].value == ValueOff
+				&& out.batch[7].kind == SettingResize && out.batch[7].id == UINT64_MAX
+				&& out.batch[7].value == ValueDown,
+				"batch exact 8 triples covering all kinds and UINT64_MAX");
+	}
+	{
+		const char raw[] = "v1 batch gaps 3 on resize 9 leftEXTRA";
+		struct ipc_request out = make_sentinel();
+		CHECK(ipc_parse(raw, 32, &out) == 1 && out.op == IPC_BATCH && out.count == 2
+				&& out.batch[0].kind == SettingGaps && out.batch[0].id == 3
+				&& out.batch[0].value == ValueOn
+				&& out.batch[1].kind == SettingResize && out.batch[1].id == 9
+				&& out.batch[1].value == ValueLeft,
+				"batch non-terminated exact slice");
+	}
+	{
+		/* Exact IPC_REQUEST_MAX (256) vs IPC_REQUEST_MAX + 1 (257) */
+		const char max256[] =
+			"v1 batch "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"gaps 1234 toggle";
+		const char over257[] =
+			"v1 batch "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"fullscreen 12345678901234 toggle "
+			"gaps 12345 toggle";
+		struct ipc_request out = make_sentinel();
+		CHECK(sizeof(max256) - 1 == IPC_REQUEST_MAX, "max256 is 256 bytes");
+		CHECK(sizeof(over257) - 1 == IPC_REQUEST_MAX + 1, "over257 is 257 bytes");
+		CHECK(parse_exact(max256, sizeof(max256) - 1, &out) == 1
+				&& out.op == IPC_BATCH && out.count == 8 && out.batch[7].id == 1234,
+				"batch exact 256-byte limit succeeds");
+		check_reject("batch_over_256", over257, sizeof(over257) - 1);
+	}
+
+	/* Invalid batches: bounds, unsupported ops, wrong value kinds, bad suffixes, NUL */
+	{
+		const struct { const char *name; const char *input; } bad[] = {
+			{ "batch_empty", "v1 batch" },
+			{ "batch_space_only", "v1 batch " },
+			{ "batch_upper", "v1 Batch gaps 1 on" },
+			{ "batch_double_space", "v1 batch  gaps 1 on" },
+			{ "batch_9_triples", "v1 batch gaps 1 on gaps 2 on gaps 3 on gaps 4 on "
+				"gaps 5 on gaps 6 on gaps 7 on gaps 8 on gaps 9 on" },
+			{ "batch_8_trailing_space", "v1 batch gaps 1 on gaps 2 on gaps 3 on gaps 4 on "
+				"gaps 5 on gaps 6 on gaps 7 on gaps 8 on " },
+			{ "batch_1_token", "v1 batch gaps" },
+			{ "batch_2_tokens", "v1 batch gaps 1" },
+			{ "batch_4_tokens", "v1 batch gaps 1 on layout" },
+			{ "batch_5_tokens", "v1 batch gaps 1 on layout 1" },
+			{ "batch_trailing_space", "v1 batch gaps 1 on " },
+			{ "batch_trailing_nl", "v1 batch gaps 1 on\n" },
+			{ "batch_separator", "v1 batch gaps 1 on ; layout 1 tile" },
+			{ "batch_extra_suffix", "v1 batch gaps 1 on extra" },
+			{ "batch_nested", "v1 batch batch gaps 1 on" },
+			{ "batch_clients", "v1 batch clients" },
+			{ "batch_focus", "v1 batch focus 1 left" },
+			{ "batch_swap", "v1 batch gaps 1 on swap 1 left" },
+			{ "batch_view", "v1 batch view 1 2" },
+			{ "batch_toggleview", "v1 batch toggleview 1 2" },
+			{ "batch_previous", "v1 batch previous 1" },
+			{ "batch_reload", "v1 batch reload" },
+			{ "batch_subscribe", "v1 batch subscribe" },
+			{ "batch_config_show", "v1 batch config show" },
+			{ "batch_wrong_val_layout", "v1 batch layout 1 on" },
+			{ "batch_wrong_val_gaps", "v1 batch gaps 1 tile" },
+			{ "batch_wrong_val_floating", "v1 batch floating 1 left" },
+			{ "batch_wrong_val_fullscreen", "v1 batch fullscreen 1 floating" },
+			{ "batch_wrong_val_resize", "v1 batch gaps 1 on resize 2 toggle" },
+			{ "batch_id_zero", "v1 batch gaps 1 on layout 0 tile" },
+			{ "batch_id_leading_zero", "v1 batch gaps 01 on" },
+			{ "batch_id_overflow", "v1 batch gaps 1 on layout 18446744073709551616 tile" },
+		};
+		const char nul_op[] = "v1 batch\0 gaps 1 on";
+		const char nul_mid[] = "v1 batch gaps 1 on \0layout 1 tile";
+		const char nul_end[] = "v1 batch gaps 1 on\0";
+		size_t i;
+
+		for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+			check_reject(bad[i].name, bad[i].input, strlen(bad[i].input));
+		check_reject("batch_nul_op", nul_op, sizeof(nul_op) - 1);
+		check_reject("batch_nul_mid", nul_mid, sizeof(nul_mid) - 1);
+		check_reject("batch_nul_end", nul_end, sizeof(nul_end) - 1);
+	}
 }
 
 int
@@ -570,6 +737,7 @@ main(void)
 	test_valid_cases();
 	test_invalid_strings();
 	test_embedded_nul_and_bounds();
+	test_batch_cases();
 
 	printf("ipc parse tests: %d checks, %d failures\n", g_checks, g_failures);
 	return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
