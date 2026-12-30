@@ -457,3 +457,7 @@ The compositor compiles every layout before accepting a candidate.
 - **C2k (Active)** Only src/input_pointers.h and tests/input/test_profiles.c. Header included in dwl.c immediately before createpointer. Provide static void profilepointer(struct libinput_device *device, const struct device_profile *profile) using compiled tap_to_click, natural_scrolling, left_handed defaults for omitted or NULL, supported capabilities only. Log setter failures with wlr_log. Test fake libinput calls and defaults in standalone C11 test. Lead owns tracking, lifetime and calling on attach and reload. No other settings.
 - **D2k (Active)** Only tests/config/devices.py. Bounded private native headless startup, reload and rollback tests like style.py. Run with ./dwl ./dwlctl arguments. config show gains integer device_profiles count. Check changed/no-op incl reorder, unknown valid syntax layout "dwlmissinglayout" rejection at runtime even without keyboards, invalid ranges, atomic gaps rollback, omission. Syntax check and expected negative baseline. Lead runs positive test.
 - **L2k (lead)** Runtime integration, hotplug and reload, keyboard groups, config show, build, verification and docs.
+
+The four returning Gemini Neon High threads started on local develop
+`4ae0ce7761fb1a29ef24ed71dc4591648436a31a`. Antigravity runs task/A2k
+and task/B2k. Antigravity 2 runs task/C2k and task/D2k.
